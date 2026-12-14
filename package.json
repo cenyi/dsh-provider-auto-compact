@@ -1,0 +1,20 @@
+{
+  "name": "@local/provider-turn-compact",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Compact long DeepSeek Harness sessions at a configurable request count shared across selected providers.",
+  "exports": { ".": "./index.js", "./client": "./client.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
+  "files": ["index.js", "client.js", "policy.js", "cordis.patch.yml", "locale", "icon.svg", "README.md", "REQUIREMENTS.md", "config.example.json"],
+  "scripts": { "test": "node run-tests.cjs" },
+  "peerDependencies": { "zod": "4.6.6", "@deepseek-ai/schemastery": "3.20.0", "@deepseek-ai/dsh-compaction": "0.2.2-rc.5", "@deepseek-ai/dsh-compaction-basic": "0.2.2-rc.5" },
+  "engines": { "dsh": ">=0.2.2-rc.5" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web", "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-plugin-manager", "@deepseek-ai/dsh-client-ui-settings", "@deepseek-ai/dsh-client-locale"]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+# Local test output may contain absolute paths and runtime diagnostics.
+/verification-result.json
+*.log
+node_modules/
+coverage/
+
+# Keep local configuration outside the public examples.
+.env
+.env.*
+!.env.example
+/config.json
+*.local.json
+.DS_Store
+Thumbs.db

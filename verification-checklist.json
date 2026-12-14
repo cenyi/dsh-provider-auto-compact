@@ -1,0 +1,22 @@
+[
+  {"id":"R1-R7-native","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-native.cjs","expect":"\"passed\": 20","expect_absent":"Error:|AssertionError","timeout":120,"comment":"Native sessions, projection registry, token meter and compaction transactions with a fake summarizer; no upstream calls"},
+  {"id":"R4-R7-loop","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-loop.cjs","expect":"\"loop\":\"pass\"","expect_absent":"Error:|AssertionError","timeout":600,"comment":"Real agent loop, 95 tool steps across three providers, native summary with a local no-network model; not an upstream test"},
+  {"id":"R6-pressure","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-pressure.cjs","expect":"\"pressure\":\"pass\"","expect_absent":"Error:|AssertionError","timeout":300,"comment":"Ordinary token-pressure compaction from an independent backend resets the shared counter"},
+  {"id":"R11-config","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-config.cjs","expect":"\"config\": \"pass\"","expect_absent":"Error:|AssertionError","timeout":120,"comment":"Live config rewrite changes threshold and provider list inside one running process"},
+  {"id":"R12-resilience","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-resilience.cjs","expect":"\"resilience\": \"pass\"","expect_absent":"Error:|AssertionError","timeout":180,"comment":"Empty summary and transient upstream failures retry in bounded fashion and the turn continues"},
+  {"id":"R1","type":"grep","path":"policy.js","pattern":"TARGETS = \\['omniai', 'keyruo', 'xingchiapi'\\]"},
+  {"id":"R2","type":"grep","path":"policy.js","pattern":"THRESHOLD = 95"},
+  {"id":"R3","type":"grep","path":"index.js","pattern":"assistantCount"},
+  {"id":"R5","type":"grep","path":"policy.js","pattern":"balancedBefore"},
+  {"id":"R6","type":"grep","path":"policy.js","pattern":"compaction/end"},
+  {"id":"R8-config","type":"grep","path":"cordis.patch.yml","pattern":"auto: false"},
+  {"id":"R11-settings-form","type":"grep","path":"index.js","pattern":"export const Config = schema\\.object"},
+  {"id":"R11-settings-volatile","type":"grep","path":"index.js","pattern":"\\.volatile\\(\\)"},
+  {"id":"R11-locale-settings","type":"grep","path":"locale/zh.json","pattern":"设置页"},
+  {"id":"R11-settings-run","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-settings.cjs","expect":"\"settings\": \"pass\"","expect_absent":"Error:|AssertionError","timeout":120,"comment":"Settings form schema exposes every field and its values drive compaction without a config file"},
+  {"id":"R11-min-threshold","type":"grep","path":"index.js","pattern":"threshold must be an integer >= 2"},
+  {"id":"R12-summary-hook","type":"grep","path":"index.js","pattern":"compaction/summary-error"},
+  {"id":"R12-default-continue","type":"grep","path":"index.js","pattern":"DEFAULT_ON_FAILURE = 'continue'"},
+  {"id":"no-deprecated-hook","type":"grep_absent","path":"index.js","pattern":"agent/request['\"]"},
+  {"id":"no-install-path-hardcode","type":"grep_absent","path":"index.js","pattern":"app\\.asar|DSH_INSTALL_DIR|createRequire"}
+]

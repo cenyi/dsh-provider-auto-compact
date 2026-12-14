@@ -1,0 +1,1 @@
+{"meta":{"title":"请求次数自动压缩","description":"在 DSH 设置页即可调整阈值与参与计数的 Provider（默认 omniai、keyruo、xingchiapi），达到阈值后在下一请求前自动原生压缩并继续；切换模型不清零，保留近期上下文及原生 Token 压缩策略。计数依据已落盘请求结果；上游服务和摘要失败仍可能中断。"}}
