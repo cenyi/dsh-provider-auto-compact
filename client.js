@@ -16,6 +16,15 @@ window.__ModuleLoader__.load({
         conflict: '设置已在其他窗口更改。请撤销更改以载入最新值。', failure: '保存失败，草稿已保留。请检查配置或重新打开页面。',
         unavailable: '无法读取配置，请检查插件是否运行。', loading: '正在读取设置…', readonly: '当前连接只能查看设置。',
         missing: 'Provider 和错误码列表均不能为空。', invalid: '阈值须为 2–1000 的整数，重试次数须为 0–5 的整数。',
+        checkTitle: '模型可用性检测', checkLaunch: '模型检测', checkOpen: '检测模型是否可用', checkClose: '关闭',
+        checkHint: '模型清单来自模型设置。勾选后发送一条最小请求，确认真实可用。',
+        checkCost: '每次检测都会真实请求一次模型，可能产生少量费用。',
+        checkAll: '全选', checkNone: '清空', checkRefresh: '刷新列表', checkStart: '开始检测',
+        checkRunning: '检测中…', checkAvailable: '可用', checkUnavailable: '不可用', checkChecking: '检测中',
+        checkEmpty: '模型设置里没有可检测的模型。', checkFailed: '读取模型列表失败。', checkRetry: '重试',
+        checkIdle: '勾选模型后开始检测。', checkLoading: '正在读取模型列表…', checkSelected: '个已选',
+        checkFailures: '以下 Provider 未能读取模型列表：',
+        checkButton: '模型检测开关', checkSwitchHint: '关闭后隐藏右下角的「模型检测」悬浮按钮。',
       },
       en: {
         title: 'Provider turn compaction', settings: 'Automatic compaction settings', threshold: 'Request threshold', providers: 'Provider IDs',
@@ -28,6 +37,15 @@ window.__ModuleLoader__.load({
         conflict: 'Settings changed elsewhere. Discard your edits to load the latest values.', failure: 'Could not save. Your draft is preserved. Check the settings or reopen this page.',
         unavailable: 'Settings unavailable. Check that the plugin is running.', loading: 'Loading settings…', readonly: 'This connection has read-only access.',
         missing: 'Enter at least one provider and one error code.', invalid: 'Use whole numbers from 2 to 1000 for the threshold and 0 to 5 for retries.',
+        checkTitle: 'Model availability', checkLaunch: 'Model check', checkOpen: 'Check whether models respond', checkClose: 'Close',
+        checkHint: 'The list comes from model settings. A ticked model gets one minimal request to prove it still answers.',
+        checkCost: 'Each check is a real request and may cost a small amount.',
+        checkAll: 'Select all', checkNone: 'Clear', checkRefresh: 'Reload list', checkStart: 'Check selected',
+        checkRunning: 'Checking…', checkAvailable: 'Available', checkUnavailable: 'Unavailable', checkChecking: 'Checking',
+        checkEmpty: 'Model settings list no models to check.', checkFailed: 'Could not read the model list.', checkRetry: 'Retry',
+        checkIdle: 'Tick models, then start a check.', checkLoading: 'Loading models…', checkSelected: 'selected',
+        checkFailures: 'These providers did not list their models:',
+        checkButton: 'Model check button', checkSwitchHint: 'Hide the floating button when off.',
       },
     };
     const css = `
@@ -49,7 +67,45 @@ window.__ModuleLoader__.load({
       .ptc-form footer span {margin-right:auto;font-size:13px}
       @container (max-width:520px) {.ptc-form label {grid-template-columns:1fr;gap:6px}.ptc-form input[type=number] {justify-self:start}}
     `;
-    const keys = ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure'];
+    const checkCss = `
+      .ptc-check {position:fixed;right:20px;bottom:92px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
+      .ptc-check > * {pointer-events:auto}
+      .ptc-launch {display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer;font:inherit;font-size:13px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:999px;padding:12px 8px;box-shadow:0 4px 16px rgba(0,0,0,.14)}
+      .ptc-launch:hover {border-color:var(--dsw-alias-brand-primary)}
+      .ptc-launch svg {display:block;flex:none}
+      .ptc-launch-text {writing-mode:vertical-rl;letter-spacing:2px;line-height:1.1}
+      .ptc-form .ptc-switch {justify-self:end;width:18px;height:18px;margin:0;accent-color:var(--dsw-alias-brand-primary)}
+      .ptc-panel {width:min(430px,calc(100vw - 40px));max-height:min(70vh,600px);display:flex;flex-direction:column;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:1.5;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.22);overflow:hidden}
+      .ptc-panel header {display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+      .ptc-panel header strong {font-size:14px;font-weight:600}
+      .ptc-panel header small {color:var(--dsw-alias-label-secondary)}
+      .ptc-panel header button {margin-left:auto;cursor:pointer;font:inherit;color:var(--dsw-alias-label-secondary);background:none;border:0;padding:2px 6px;border-radius:6px}
+      .ptc-panel header button:hover {color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
+      .ptc-panel p {margin:0}
+      .ptc-body {padding:10px 14px;overflow:auto;flex:1;min-height:0}
+      .ptc-hint {color:var(--dsw-alias-label-secondary);font-size:12px;margin-bottom:8px !important}
+      .ptc-tools {display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+      .ptc-panel button {font:inherit;cursor:pointer;color:inherit;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:4px 10px;font-size:12px}
+      .ptc-panel button:disabled {opacity:.5;cursor:default}
+      .ptc-panel button[type=submit],.ptc-panel .ptc-primary {color:var(--dsw-alias-bg-base);background:var(--dsw-alias-label-primary);border-color:transparent}
+      .ptc-group {border-top:1px solid var(--dsw-alias-border-l1)}
+      .ptc-group:first-of-type {border-top:0}
+      .ptc-grouphead {display:flex;align-items:center;gap:8px;padding:7px 0;cursor:pointer;font-weight:600}
+      .ptc-grouphead small {margin-left:auto;font-weight:400;color:var(--dsw-alias-label-secondary)}
+      .ptc-row {display:flex;align-items:center;gap:8px;padding:4px 0 4px 22px;cursor:pointer}
+      .ptc-row:hover {background:var(--dsw-alias-bg-layer-2)}
+      .ptc-row span:first-of-type {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .ptc-state {flex:none;font-size:12px;color:var(--dsw-alias-label-secondary)}
+      .ptc-ok {color:var(--dsw-alias-state-success-primary)}
+      .ptc-fail {color:var(--dsw-alias-state-error-primary)}
+      .ptc-code {flex:none;font-size:11px;color:var(--dsw-alias-state-error-primary);opacity:.8;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .ptc-check :is(input[type=checkbox]) {flex:none;accent-color:var(--dsw-alias-brand-primary);margin:0}
+      .ptc-panel footer {display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+      .ptc-panel footer span {flex:1;min-width:0;font-size:12px;color:var(--dsw-alias-label-secondary)}
+      .ptc-panel [role=alert] {color:var(--dsw-alias-state-error-primary)}
+      .ptc-check :focus-visible {outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+    `;
+    const keys = ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton'];
     const display = value => Array.isArray(value) ? value.join(', ') : String(value ?? '');
     function parse(key, text) {
       if (key === 'providers' || key === 'retryProviderCodes') {
@@ -58,10 +114,13 @@ window.__ModuleLoader__.load({
         return list;
       }
       if (key === 'onCompactionFailure') return text;
+      if (key === 'checkButton') return text === true || text === 'true';
       const n = Number(text);
       if (!text.trim() || !Number.isInteger(n) || (key === 'threshold' ? n < 2 || n > 1000 : n < 0 || n > 5)) throw Error('invalid');
       return n;
     }
+    const keyOf = (provider, model) => `${provider}\u0000${model}`;
+    const formatMs = ms => ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
     return {
       inject: ['slots', 'locale', 'configForms'],
       apply(ctx) {
@@ -108,6 +167,21 @@ window.__ModuleLoader__.load({
           }
           function field(key, help, tag, extra) {
             const raw = state.value[key];
+            // A boolean field renders as a switch: `value` is meaningless here,
+            // so it carries `checked` and stores "true"/"false" like every other
+            // draft entry.
+            if (tag === 'checkbox') {
+              const checked = (draft?.values[key] ?? display(raw)) === 'true';
+              return h('label', null, h('span', null, t(key), help && h('small', null, t(help))),
+                h('input', {
+                  type: 'checkbox', className: 'ptc-switch', name: key, 'aria-label': t(key), disabled: locked, checked,
+                  onChange: e => {
+                    const value = e.target.checked ? 'true' : 'false';
+                    setNotice('');
+                    setDraft(prev => ({ revision: prev?.revision ?? state.revision, values: { ...prev?.values, [key]: value } }));
+                  },
+                }));
+            }
             const props = {
               name: key, 'aria-label': t(key), disabled: locked, required: true,
               value: draft?.values[key] ?? display(raw),
@@ -128,11 +202,203 @@ window.__ModuleLoader__.load({
             field('summaryRetries', 'retries', 'input', retry), field('upstreamRetries', 'retries', 'input', retry),
             field('retryProviderCodes', 'retryHint', 'textarea', { rows: 4, spellCheck: false }),
             field('onCompactionFailure', null, 'select'),
+            field('checkButton', 'checkSwitchHint', 'checkbox'),
             h('footer', null, h('span', { role: ['failure','invalid','missing','conflict'].includes(msg) ? 'alert' : 'status' }, msg && t(msg)),
               draft && h('button', { type: 'button', onClick: reset, disabled: busy }, t('reset')),
               h('button', { type: 'button', onClick: restoreDefaults, disabled: locked || stale || !canRestore }, t('defaults')),
               h('button', { type: 'submit', disabled: locked || !draft || stale }, t('save'))));
         }
+        // The check reads the same Host catalog the model selector uses, so a
+        // Provider or model added in settings appears here with no extra setup.
+        function preferredProviders() {
+          try {
+            const state = form.getSnapshot();
+            return state?.status === 'ready' && Array.isArray(state.value?.providers) ? state.value.providers : [];
+          } catch { return []; }
+        }
+        function defaultSelection(groups) {
+          const preferred = new Set(preferredProviders());
+          const pool = groups.some(group => preferred.has(group.id)) ? groups.filter(group => preferred.has(group.id)) : groups;
+          const chosen = {};
+          for (const group of pool) for (const model of group.models ?? []) chosen[keyOf(group.id, model.id)] = true;
+          return chosen;
+        }
+        function Checker() {
+          // The switch lives in the settings form, so the floating button is a
+          // projection of it rather than a separate preference.
+          const config = React.useSyncExternalStore(subscribe, snapshot);
+          const enabled = config?.status === 'ready' ? config.value?.checkButton !== false : true;
+          const [open, setOpen] = React.useState(false);
+          const [catalog, setCatalog] = React.useState({ status: 'idle', groups: [], failures: [], error: '' });
+          const [selected, setSelected] = React.useState(null);
+          const [results, setResults] = React.useState({});
+          const [running, setRunning] = React.useState(false);
+          const [note, setNote] = React.useState('');
+          const load = React.useCallback(async () => {
+            setCatalog(prev => ({ ...prev, status: 'loading', error: '' }));
+            try {
+              const response = await fetch('/_ptc/catalog', { method: 'POST' });
+              // Read the text first: an error reply may carry no JSON at all,
+              // and the status is the only thing that explains the failure.
+              const text = await response.text();
+              let body;
+              try { body = text ? JSON.parse(text) : undefined; } catch { body = undefined; }
+              if (!response.ok) {
+                const detail = body?.message ?? body?.error ?? (text ? text.slice(0, 80) : '');
+                throw Error(`HTTP ${response.status}${detail ? ` · ${detail}` : ''}`);
+              }
+              if (!body) throw Error(`HTTP ${response.status} · empty response`);
+              const groups = Array.isArray(body?.groups) ? body.groups : [];
+              setCatalog({ status: 'ready', groups, failures: Array.isArray(body?.failures) ? body.failures : [], error: '' });
+              setSelected(previous => previous ?? defaultSelection(groups));
+            } catch (error) {
+              setCatalog({ status: 'error', groups: [], failures: [], error: String(error?.message ?? error) });
+            }
+          }, []);
+          React.useEffect(() => {
+            if (!open) return undefined;
+            const close = event => { if (event.key === 'Escape') setOpen(false); };
+            window.addEventListener('keydown', close);
+            return () => window.removeEventListener('keydown', close);
+          }, [open]);
+          // Turning the switch off while the panel is open must not leave it
+          // floating over the conversation.
+          React.useEffect(() => { if (!enabled && open) setOpen(false); }, [enabled, open]);
+          const toggleOpen = () => {
+            const next = !open;
+            setOpen(next);
+            if (next && catalog.status !== 'ready' && catalog.status !== 'loading') void load();
+          };
+          const total = selected ? Object.keys(selected).length : 0;
+          function setAll(value) {
+            const next = {};
+            if (value) for (const group of catalog.groups) for (const model of group.models ?? []) next[keyOf(group.id, model.id)] = true;
+            setSelected(next);
+          }
+          function toggleGroup(group) {
+            const models = group.models ?? [];
+            const on = models.some(model => selected?.[keyOf(group.id, model.id)]);
+            setSelected(prev => {
+              const next = { ...prev };
+              for (const model of models) {
+                if (on) delete next[keyOf(group.id, model.id)];
+                else next[keyOf(group.id, model.id)] = true;
+              }
+              return next;
+            });
+          }
+          const toggleOne = key => setSelected(prev => {
+            const next = { ...prev };
+            if (next[key]) delete next[key]; else next[key] = true;
+            return next;
+          });
+          async function start() {
+            const targets = [];
+            for (const group of catalog.groups) for (const model of group.models ?? []) {
+              if (selected?.[keyOf(group.id, model.id)]) targets.push({ provider: group.id, model: model.id });
+            }
+            if (!targets.length || running) return;
+            setRunning(true);
+            setNote('');
+            setResults(Object.fromEntries(targets.map(target => [keyOf(target.provider, target.model), { status: 'pending' }])));
+            try {
+              const response = await fetch('/_ptc/probe', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targets }),
+              });
+              if (!response.ok) {
+                const text = await response.text().catch(() => '');
+                let detail = text;
+                try { const parsed = JSON.parse(text); detail = parsed?.error ?? parsed?.message ?? text; } catch { /* plain text */ }
+                throw Error(`HTTP ${response.status}${detail ? ` · ${String(detail).slice(0, 80)}` : ''}`);
+              }
+              if (!response.body) throw Error(`HTTP ${response.status} · no response body`);
+              const reader = response.body.getReader();
+              const decoder = new TextDecoder();
+              let buffer = '';
+              for (;;) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                let index;
+                while ((index = buffer.indexOf('\n')) >= 0) {
+                  const line = buffer.slice(0, index).trim();
+                  buffer = buffer.slice(index + 1);
+                  if (!line) continue;
+                  let result;
+                  try { result = JSON.parse(line); } catch { continue; }
+                  const key = keyOf(result.provider, result.model);
+                  setResults(prev => ({ ...prev, [key]: { status: result.ok ? 'ok' : 'fail', code: result.code, message: result.message, elapsed: result.elapsed } }));
+                }
+              }
+            } catch (error) {
+              setNote(String(error?.message ?? error));
+            } finally {
+              setRunning(false);
+            }
+          }
+          const settled = Object.values(results).filter(result => result.status !== 'pending').length;
+          const failed = Object.values(results).filter(result => result.status === 'fail').length;
+          const status = running ? t('checkRunning')
+            : note ? note
+              : total === 0 ? t('checkIdle')
+                : settled === total ? `${t('checkAvailable')} ${settled - failed} / ${total}` : t('checkIdle');
+          const body = [];
+          if (catalog.status === 'idle' || catalog.status === 'loading') {
+            body.push(h('p', { role: 'status', className: 'ptc-hint' }, t('checkLoading')));
+          } else if (catalog.status === 'error') {
+            body.push(h('p', { role: 'alert', className: 'ptc-hint' }, `${t('checkFailed')} ${catalog.error}`));
+          } else {
+            body.push(h('p', { className: 'ptc-hint' }, t('checkHint')));
+            body.push(h('div', { className: 'ptc-tools' },
+              h('button', { type: 'button', onClick: () => setAll(true), disabled: running }, t('checkAll')),
+              h('button', { type: 'button', onClick: () => setAll(false), disabled: running }, t('checkNone')),
+              h('button', { type: 'button', onClick: () => { setResults({}); void load(); }, disabled: running }, t('checkRefresh'))));
+            if (!catalog.groups.length) body.push(h('p', { role: 'status', className: 'ptc-hint' }, t('checkEmpty')));
+            if (catalog.failures.length) body.push(h('div', { role: 'alert', className: 'ptc-hint' }, h('div', null, t('checkFailures')),
+              ...catalog.failures.map(failure => h('div', { key: failure.id }, `${failure.name || failure.id}: ${failure.message}`))));
+            for (const group of catalog.groups) {
+              const models = group.models ?? [];
+              const on = models.filter(model => selected?.[keyOf(group.id, model.id)]).length;
+              body.push(h('div', { key: group.id, className: 'ptc-group' },
+                h('label', { className: 'ptc-grouphead' },
+                  h('input', {
+                    type: 'checkbox', checked: models.length > 0 && on === models.length,
+                    ref: element => { if (element) element.indeterminate = on > 0 && on < models.length; },
+                    onChange: () => toggleGroup(group),
+                  }),
+                  h('span', null, group.name || group.id), h('small', null, `${on}/${models.length}`)),
+                ...models.map(model => {
+                  const key = keyOf(group.id, model.id);
+                  const result = results[key];
+                  return h('label', { key, className: 'ptc-row' },
+                    h('input', { type: 'checkbox', checked: !!selected?.[key], onChange: () => toggleOne(key) }),
+                    h('span', null, model.name || model.id),
+                    result && h('span', { className: `ptc-state ptc-${result.status}` },
+                      result.status === 'pending' ? t('checkChecking')
+                        : `${result.status === 'ok' ? t('checkAvailable') : t('checkUnavailable')}${result.elapsed == null ? '' : ` · ${formatMs(result.elapsed)}`}`),
+                    result?.code && h('small', { className: 'ptc-code', title: result.message }, result.code));
+                })));
+            }
+          }
+          if (!enabled) return null;
+          return h('div', { className: 'ptc-check' }, h('style', null, checkCss),
+            open && h('form', { className: 'ptc-panel', role: 'dialog', 'aria-label': t('checkTitle'),
+              onSubmit: event => { event.preventDefault(); void start(); } },
+            h('header', null, h('strong', null, t('checkTitle')), h('small', null, `${total} ${t('checkSelected')}`),
+              h('button', { type: 'button', onClick: () => setOpen(false), 'aria-label': t('checkClose') }, '✕')),
+            h('div', { className: 'ptc-body' }, ...body),
+            h('footer', null, h('span', { role: note ? 'alert' : 'status' }, status),
+              h('button', { type: 'submit', title: t('checkCost'), disabled: running || total === 0 }, running ? t('checkRunning') : t('checkStart')))),
+            h('button', {
+              type: 'button', className: 'ptc-launch', onClick: toggleOpen, 'aria-expanded': open,
+              'aria-label': t('checkOpen'), title: t('checkTitle'),
+            },
+            h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
+              h('path', { d: 'M8 1.6 13.4 3.4v4.3c0 3.1-2.2 5.9-5.4 6.7C4.8 13.6 2.6 10.8 2.6 7.7V3.4L8 1.6Z' }),
+              h('path', { d: 'M5.6 7.9 7.3 9.6l3.2-3.4' })),
+            h('span', { className: 'ptc-launch-text' }, t('checkLaunch'))));
+        }
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: `${id}.check`, order: 40, label: () => t('checkTitle'), locale: id }, Checker));
         for (const target of [{ name: 'plugins.bundle.config', key: '@local/provider-turn-compact' }, { name: 'settings.section', id, label: () => t('title'), order: 45 }]) {
           ctx.slots.inject(target.name, () => ctx.slots.register({ ...target, locale: id }, Editor));
         }

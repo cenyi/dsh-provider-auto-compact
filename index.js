@@ -33,6 +33,87 @@ const TERMINAL_CODES = Object.freeze(['AUTH', 'INVALID_REQUEST', 'INVALID_CREDEN
 const TRANSIENT_MESSAGE = /upstream|network|socket|timed? out|ECONN[A-Z]+|temporar(?:il)?y|stream (?:closed|ended)|connection (?:reset|closed)|bad gateway|service unavailable|gateway timeout|\b(?:500|502|503|504)\b/i;
 const SUMMARY_RETRY_PATTERN = /no text summary content|empty (?:response|summary)|upstream|network|socket|timed? out|ECONN[A-Z]+|rate.?limit|bad gateway|service unavailable|gateway timeout/i;
 
+// Availability check. The model list is the Host-generation catalog the model
+// selector reads, so a check never needs a hand-written endpoint. The probe is
+// one real generation, which is the only thing that proves a route still works.
+const PROBE_PATH = '/_ptc';
+const PROBE_TIMEOUT_MS = 25_000;
+const PROBE_CONCURRENCY = 4;
+const PROBE_TARGETS_MAX = 200;
+const PROBE_PROMPT = 'Reply with the single word: ok';
+
+function probeReply(status, value) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+// Ask one route for a token. A resolved finish means the relay answered; only
+// an error or aborted finish reports the provider-side failure code.
+async function probeRoute(llm, provider, model, signal) {
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  const cancel = () => controller.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  let text = '';
+  // A reasoning model may answer with reasoning only; that still proves the
+  // route works, so any delta counts as an answer.
+  let answered = false;
+  let finish;
+  try {
+    for await (const chunk of llm.stream({
+      provider, model, maxTokens: 16, signal: controller.signal,
+      messages: [{ role: 'user', content: [{ type: 'text', text: PROBE_PROMPT }] }],
+    })) {
+      if (chunk.type === 'text-delta') { text += chunk.text; answered = true; }
+      else if (chunk.type === 'reasoning-delta') answered = true;
+      else if (chunk.type === 'finish') { finish = chunk.reason; break; }
+    }
+  } catch (error) {
+    const code = typeof error?.code === 'string' ? error.code : 'FAILED';
+    return { ok: false, code, message: String(error?.message ?? error), elapsed: Date.now() - started };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
+  const elapsed = Date.now() - started;
+  if (finish?.kind === 'error') {
+    const failure = finish.failure ?? {};
+    return { ok: false, code: failure.code ?? 'ERROR', message: String(failure.message ?? 'request failed'), status: failure.status, elapsed };
+  }
+  if (finish?.kind === 'aborted') {
+    return { ok: false, code: finish.failure?.code ?? 'TIMEOUT', message: `no answer within ${PROBE_TIMEOUT_MS / 1000}s`, elapsed };
+  }
+  if (!finish) return { ok: false, code: 'NO_FINISH', message: 'the stream ended without a finish chunk', elapsed };
+  // max-tokens still proves the route works: a reasoning model can spend the
+  // whole budget before writing any text.
+  if (finish.kind === 'stop' && !answered) return { ok: false, code: 'EMPTY_RESPONSE', message: 'the model returned no content', elapsed };
+  return { ok: true, elapsed, sample: text.trim().slice(0, 40) };
+}
+
+// A resource route answers GET and HEAD only and never receives the request
+// body, so the check uses a handler route and reads the POST body here.
+function readJsonBody(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size <= limit) { chunks.push(chunk); return; }
+      reject(Error('body-too-large'));
+      req.destroy?.();
+    });
+    req.on('error', reject);
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim();
+      if (!text) return resolve(undefined);
+      try { resolve(JSON.parse(text)); } catch { reject(Error('bad-json')); }
+    });
+  });
+}
+
 const DEFAULTS = Object.freeze({
   threshold: THRESHOLD,
   providers: Object.freeze([...TARGETS]),
@@ -40,9 +121,10 @@ const DEFAULTS = Object.freeze({
   upstreamRetries: DEFAULT_RETRY.upstream,
   retryProviderCodes: DEFAULT_RETRY.providerCodes,
   onCompactionFailure: DEFAULT_ON_FAILURE,
+  checkButton: true,
 });
 
-// Keep the root object ordinary. Settings projects the six volatile fields and
+// Keep the root object ordinary. Settings projects the seven volatile fields and
 // the Loader can replace their values without restarting the running instance.
 export const Config = schema.object({
   threshold: schema.number().step(1).min(2).max(1000).default(DEFAULTS.threshold)
@@ -57,6 +139,8 @@ export const Config = schema.object({
     .description('允许重试的失败码；AUTH、QUOTA、INVALID_REQUEST 等终止码始终不重试').volatile(),
   onCompactionFailure: schema.union([schema.const('continue'), schema.const('stop')]).default(DEFAULTS.onCompactionFailure)
     .description('压缩失败后继续发请求（continue）还是阻止发送并保留输入（stop）').volatile(),
+  checkButton: schema.boolean().default(DEFAULTS.checkButton)
+    .description('是否显示右下角的「模型检测」悬浮按钮').volatile(),
 });
 
 let config = { threshold: DEFAULTS.threshold, providers: [...DEFAULTS.providers], retry: DEFAULT_RETRY, onCompactionFailure: DEFAULTS.onCompactionFailure };
@@ -171,6 +255,81 @@ export async function apply(ctx, rawConfig) {
   // raw config when a field is absent in the resolved object.
   formRead = makeReader(rawConfig, ctx.fiber?.config);
   formConfig = acceptWith(formRead);
+  // The check panel is optional: a Host without the browser carrier keeps every
+  // compaction behavior and simply has no route to call.
+  const web = ctx.get('webServer');
+  if (web) {
+    ctx.effect(() => web.register({
+      kind: 'prefix', path: PROBE_PATH, auth: 'required',
+      // A handler route owns the whole exchange, which is what a POST body and
+      // an incremental newline-delimited reply both need.
+      handler: async (req, res) => {
+        const send = (status, value) => {
+          const body = JSON.stringify(value);
+          res.writeHead(status, {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-store',
+            'content-length': Buffer.byteLength(body),
+          });
+          res.end(body);
+        };
+        const path = new URL(req.url ?? '/', 'http://x').pathname;
+        if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); res.end(); return; }
+        if (path === `${PROBE_PATH}/catalog`) {
+          const controller = ctx.get('modelController');
+          if (!controller) { send(503, { error: 'model-catalog-unavailable' }); return; }
+          try {
+            send(200, await controller.catalog());
+          } catch (error) {
+            send(502, { error: 'catalog-failed', message: String(error?.message ?? error) });
+          }
+          return;
+        }
+        if (path === `${PROBE_PATH}/probe`) {
+          const llm = ctx.get('llm');
+          if (!llm) { send(503, { error: 'llm-unavailable' }); return; }
+          let body;
+          try {
+            body = await readJsonBody(req);
+          } catch (error) {
+            send(400, { error: String(error?.message ?? error) });
+            return;
+          }
+          const targets = (Array.isArray(body?.targets) ? body.targets : [])
+            .filter(target => typeof target?.provider === 'string' && target.provider && typeof target?.model === 'string' && target.model)
+            .slice(0, PROBE_TARGETS_MAX)
+            .map(target => ({ provider: target.provider, model: target.model }));
+          if (!targets.length) { send(400, { error: 'no-targets' }); return; }
+          // One line per route as it settles, so the panel paints results while
+          // the slow ones are still running.
+          const abort = new AbortController();
+          res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+          res.writeHead(200, {
+            'content-type': 'application/x-ndjson; charset=utf-8',
+            'cache-control': 'no-store',
+            'x-accel-buffering': 'no',
+          });
+          const queue = [...targets];
+          const worker = async () => {
+            for (;;) {
+              const target = queue.shift();
+              if (!target || abort.signal.aborted) return;
+              const result = await probeRoute(llm, target.provider, target.model, abort.signal);
+              if (abort.signal.aborted) return;
+              res.write(`${JSON.stringify({ provider: target.provider, model: target.model, ...result })}\n`);
+              // A compressing listener would otherwise hold the lines until the
+              // reply ends, which defeats the point of streaming them.
+              res.flush?.();
+            }
+          };
+          await Promise.all(Array.from({ length: Math.min(PROBE_CONCURRENCY, queue.length) }, worker));
+          if (!abort.signal.aborted) res.end();
+          return;
+        }
+        send(404, { error: 'not-found' });
+      },
+    }), 'provider-turn-compact: model availability check');
+  }
   const projection = await ctx.sessionProjections.register(definition);
   const locks = new WeakMap();
   // Bounded per-session retry bookkeeping. Nothing here is durable: a restart

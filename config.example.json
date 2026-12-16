@@ -7,5 +7,6 @@
     "PI_AI_ERROR", "UNKNOWN", "SERVER", "TRANSPORT", "TIMEOUT",
     "STREAM_CLOSED", "EMPTY_RESPONSE", "RATE_LIMIT", "MALFORMED_RESPONSE"
   ],
-  "onCompactionFailure": "continue"
+  "onCompactionFailure": "continue",
+  "checkButton": true
 }

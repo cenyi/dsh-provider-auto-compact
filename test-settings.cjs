@@ -28,12 +28,12 @@ delete process.env.PROVIDER_TURN_COMPACT_CONFIG;
   const json = plugin.Config.toJSON();
   const root = json.refs?.[json.uid] ?? json;
   const fields = Object.keys(root.dict ?? {});
-  for (const field of ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure']) {
+  for (const field of ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton']) {
     assert.ok(fields.includes(field), `Config must expose ${field}; got ${JSON.stringify(fields)} from ${JSON.stringify(json).slice(0, 200)}`);
   }
   // dsh-settings projects live fields beneath volatile nodes. The plugin reads
   // each reference separately, so the containing object stays ordinary.
-  for (const field of ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure']) {
+  for (const field of ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton']) {
     const ref = root.dict[field];
     const node = typeof ref === 'number' ? json.refs?.[ref] : ref;
     assert.equal(node?.meta?.volatile, true, `${field} must be editable through Settings`);

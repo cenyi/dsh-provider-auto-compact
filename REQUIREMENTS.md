@@ -65,7 +65,7 @@ agent/pre-step ── 获准进入且 Provider 在列表内
 
 `client.js` 通过 `ctx.configForms.get('provider-turn-compact')` 读取快照。保存时只提交草稿改动过的字段，并附上第一次编辑时的 `revision`。快照版本变化后，旧草稿不能直接覆盖新值。撤销草稿即可读取最新设置。
 
-宿主把六个 `.volatile()` 字段解析为可更新的引用。`currentConfig` 重新读取它们，保留上一次有效配置。文件模式在模块加载时选定，检查文件修改时间后通过相同的校验逻辑读取配置。表单与文件的优先级见 [使用说明](./README.md)。
+宿主把七个 `.volatile()` 字段解析为可更新的引用。其中六个驱动压缩逻辑，由 `currentConfig` 重新读取并保留上一次有效配置；`checkButton` 只决定悬浮按钮是否渲染，不进入压缩配置。文件模式在模块加载时选定，检查文件修改时间后通过相同的校验逻辑读取配置。表单与文件的优先级见 [使用说明](./README.md)。
 
 ## 如何验证改动
 
@@ -78,7 +78,10 @@ agent/pre-step ── 获准进入且 Provider 在列表内
 | [test-pressure.cjs](./test-pressure.cjs) | 独立 Token 压力后端完成摘要后，共享计数归零 |
 | [test-config.cjs](./test-config.cjs) | 同一进程内改写文件、切换 Provider、阈值下限、非法配置回退 |
 | [test-resilience.cjs](./test-resilience.cjs) | 空摘要、临时故障、终止码、重试上限和无安全区间时的两种策略 |
-| [test-settings.cjs](./test-settings.cjs) | 六字段结构，阈值从 10 改为 7，切换 Provider 后同一实例的触发边界。此测试使用 Loader 的内部方法 `_commitVolatile`，升级宿主时需核对接口 |
+| [test-settings.cjs](./test-settings.cjs) | 七字段均为 `.volatile()` 且根对象保持普通，阈值从 10 改为 7，切换 Provider 后同一实例的触发边界。此测试使用 Loader 的内部方法 `_commitVolatile`，升级宿主时需核对接口 |
+| [test-probe.cjs](./test-probe.cjs) | 检测路由只在 `/_ptc` 注册一次、要求已认证且必须是处理器路由；目录接口原样返回宿主模型目录与失败 Provider；可用、预算截断、仅推理、空回复、中继错误、中止、抛错、未结束八种流各自归类；错误方法、空目标、无法解析的请求体被拒；单次上限 200；卸载后路由消失 |
+| [test-http.cjs](./test-http.cjs) | 用真实 `@deepseek-ai/dsh-host-webserver` 起服务并发送真实 HTTP 请求：已认证的 POST 能取到目录、能流式拿到逐条判定；GET 返回 405、空目标 400、未知路径 404；未认证调用被宿主在处理器之前拒绝；卸载后路由从运行中的服务消失。这条用例专门覆盖「资源路由只接受 GET/HEAD」这类宿主规则 |
+| [test-checker.cjs](./test-checker.cjs) | 用替身 React 与替身 `fetch` 驱动真实 `client.js`：按钮常驻、面板默认关闭；打开即读取目录并按配置的 Provider 预选；读取失败的 Provider 单独列出；清空禁用按钮、全选与分组勾选只影响自身模型；提交只发已勾选组合；逐条绘制结果、失败码与耗时；页脚汇总并在结束后恢复按钮；传输失败不卡在检测中；空错误响应显示 HTTP 状态而非解析异常。开关部分：关闭即整体移除悬浮入口、重新打开后按钮回来且文字是独立竖排元素、样式含 `writing-mode: vertical-rl` 与纵向排列、面板打开时关开关会一并关闭、设置表单在六个压缩字段之后列出该开关、保存写入布尔值、重置为默认值把它恢复为开 |
 
 [verification-checklist.json](./verification-checklist.json) 是额外的 Windows 检查清单，供兼容的外部验证器读取。`R1–R7` 对应计数、摘要和恢复，`R8` 检查后端配置，`R11` 与 `R12` 对应配置和容错。运行 `npm test` 不依赖该验证器。测试结果文件可能包含本机路径，仅供本地排查。
 
