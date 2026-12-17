@@ -2,8 +2,17 @@ import { z } from 'zod';
 import schema from '@deepseek-ai/schemastery';
 import { statSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction';
-import { initialState, fold, TARGETS, THRESHOLD, assistantCount, selectRange, targetCount } from './policy.js';
+import { initialState, fold, TARGETS, THRESHOLD, assistantCount, selectRange, targetCount, toolPairingBalance } from './policy.js';
+
+// Optional: a linked install resolves this package from the plugin's own
+// directory, which usually has no copy of it. The local fallback keeps the
+// plugin loadable, and the compaction service validates every range anyway.
+let toolPairingBalancedBefore;
+try {
+  ({ toolPairingBalancedBefore } = await import('@deepseek-ai/dsh-compaction'));
+} catch {
+  toolPairingBalancedBefore = undefined;
+}
 
 export const name = 'provider-turn-compact';
 export const inject = ['sessionProjections', 'compaction'];
@@ -255,6 +264,7 @@ export async function apply(ctx, rawConfig) {
   // raw config when a field is absent in the resolved object.
   formRead = makeReader(rawConfig, ctx.fiber?.config);
   formConfig = acceptWith(formRead);
+  if (!toolPairingBalancedBefore) ctx.logger.warn('provider turn compaction: host tool-pairing helper unavailable; using the local balance check');
   // The check panel is optional: a Host without the browser carrier keeps every
   // compaction behavior and simply has no route to call.
   const web = ctx.get('webServer');
@@ -373,7 +383,7 @@ export async function apply(ctx, rawConfig) {
       // Never retain more replies than the threshold can tolerate: a fixed
       // 20 would make every threshold <= 20 unable to finish.
       const retain = Math.min(20, cfg.threshold - 1);
-      const range = selectRange(session, toolPairingBalancedBefore, retain);
+      const range = selectRange(session, toolPairingBalancedBefore ?? toolPairingBalance(session), retain);
       if (!range) {
         if (cfg.onCompactionFailure === 'stop') throw new Error(`${cfg.threshold}次自动压缩：当前历史没有可安全压缩的完整区域，已停止继续发送请求。`);
         ctx.logger.warn('provider turn compaction: continuing without compaction because no complete region can be summarized safely');

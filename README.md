@@ -17,6 +17,8 @@
 
 本地安装会链接源目录。移动或改名之前，请记下自定义配置，在插件管理器移除原安装，再从新目录添加并核对设置。仓库名为 `dsh-provider-auto-compact`，DSH 显示的包名为 `@local/provider-turn-compact`，设置项 ID 为 `provider-turn-compact`。保留这些标识有助于现有安装继续识别配置。
 
+**链接安装的依赖**　插件宿主侧会导入 `zod` 与 `@deepseek-ai/schemastery`，新版 DSH 以标准 ESM 从插件自己的目录解析它们。链接安装时请在源码目录执行 `npm install zod @deepseek-ai/schemastery`，或让该目录的 `node_modules` 能解析这两个包；否则插件不会加载，设置页与检测面板都不会工作。宿主内部的 `@deepseek-ai/dsh-compaction` 已改为可选，取不到时使用插件自带的边界判定。
+
 ## 重置与撤销
 
 点击「保存设置」旁的「重置为默认值」，七个字段（含模型检测开关）会显示插件预设。确认后点击「保存设置」才会写入配置。「撤销更改」会放弃当前草稿，回到上次保存的值。若已保存的配置就是默认值，重置会清除草稿，无需再次保存。

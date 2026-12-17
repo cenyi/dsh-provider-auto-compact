@@ -44,6 +44,25 @@ export function assistantCount(session) {
   return session.surface.nodes.reduce((n, seq) => n + Number(session.eventAt(seq)?.type === 'assistant/message'), 0);
 }
 
+// Fallback for the host's toolPairingBalancedBefore when that package cannot be
+// imported, as happens for a linked install. A cut is balanced when every tool
+// call before it already has its result. The compaction service validates every
+// range again, so a lenient answer only costs a rejected attempt.
+export function toolPairingBalance(session) {
+  const cut = new Map();
+  let open = 0;
+  for (const seq of session.surface.nodes) {
+    cut.set(seq, open === 0);
+    const type = session.eventAt(seq)?.type;
+    if (type === 'tool/call') open++;
+    else if (type === 'tool/result') open = Math.max(0, open - 1);
+  }
+  return seq => {
+    if (!cut.has(seq)) throw new Error(`tool-pairing balance: surface seq ${seq} not found`);
+    return cut.get(seq);
+  };
+}
+
 // Surface positions, never numeric seq order: summaries replace old regions with new seqs.
 export function selectRange(session, balancedBefore, retain = 20) {
   const nodes = session.surface.nodes;
