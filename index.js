@@ -267,9 +267,7 @@ export async function apply(ctx, rawConfig) {
   if (!toolPairingBalancedBefore) ctx.logger.warn('provider turn compaction: host tool-pairing helper unavailable; using the local balance check');
   // The check panel is optional: a Host without the browser carrier keeps every
   // compaction behavior and simply has no route to call.
-  const web = ctx.get('webServer');
-  if (web) {
-    ctx.effect(() => web.register({
+  const checkRoute = {
       kind: 'prefix', path: PROBE_PATH, auth: 'required',
       // A handler route owns the whole exchange, which is what a POST body and
       // an incremental newline-delimited reply both need.
@@ -338,7 +336,14 @@ export async function apply(ctx, rawConfig) {
         }
         send(404, { error: 'not-found' });
       },
-    }), 'provider-turn-compact: model availability check');
+  };
+  // The HTTP carrier can start after this plugin, so wait for the service
+  // instead of reading it once: a cold boot would otherwise register nothing.
+  const mountCheck = scope => scope.effect(() => scope.webServer.register(checkRoute), 'provider-turn-compact: model availability check');
+  if (typeof ctx.inject === 'function') ctx.inject(['webServer'], mountCheck);
+  else {
+    const web = ctx.get('webServer');
+    if (web) mountCheck({ webServer: web, effect: fn => ctx.effect(fn) });
   }
   const projection = await ctx.sessionProjections.register(definition);
   const locks = new WeakMap();

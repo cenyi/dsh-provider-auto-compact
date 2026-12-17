@@ -99,6 +99,26 @@ function post(origin, pathname, body, method = 'POST') {
     await fiber.dispose();
     assert.equal((await post(origin, '/_ptc/catalog', {})).status, 404, 'the route is gone once the plugin is disposed');
     check('disposing the plugin removes the route from the running server');
+
+    // Cold boot: the plugin applies before the HTTP carrier exists. The route
+    // must still be there once the carrier starts.
+    {
+      const late = new Context();
+      late.provide('llm', { stream: options => behaviors[options.model](options) });
+      late.provide('modelController', { catalog: async () => CATALOG });
+      late.provide('sessionProjections', { register: async () => ({ stateOf: () => ({ provider: '', successes: 0, pending: null, byProvider: {} }), dispose: async () => {} }) });
+      late.provide('compaction', { compactRegion: async () => null });
+      late.provide('logger', { info() {}, warn() {}, error() {}, debug() {} });
+      late.on('webserver/authorize', () => ({ kind: 'allow', peer: { signal: new AbortController().signal } }));
+      const early = await late.plugin(plugin, { threshold: 95, providers: ['omniai'], summaryRetries: 1, upstreamRetries: 2, onCompactionFailure: 'continue' });
+      const lateServer = await late.plugin(WebServer, { host: '127.0.0.1', port: 0 });
+      const lateOrigin = late.webServer.getOrigin();
+      const served = await post(lateOrigin, '/_ptc/catalog', {});
+      assert.equal(served.status, 200, `a carrier that starts after the plugin answered ${served.status}`);
+      await early.dispose();
+      await lateServer.dispose();
+    }
+    check('a carrier that starts after the plugin still serves the route');
   } finally {
     await server.dispose();
   }
