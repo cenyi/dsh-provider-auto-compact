@@ -306,5 +306,28 @@ const textOf = node => flat(node?.children ?? []).map(child => typeof child === 
   assert.equal(findAll(tree, node => node.props?.name === 'autoContinueRetries')[0].props.value, '2', 'reset restores the count');
   check('reset to defaults restores the automatic continuation row');
 
+  // A Host still running an older build has no autoContinue nodes, so saving
+  // them would fail; the row must explain that instead of failing silently.
+  snapshot = {
+    ...snapshot,
+    base: { threshold: 95, providers: ['omniai', 'keyruo', 'xingchiapi'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true },
+  };
+  tree = renderEditor();
+  const staleNote = byClass(tree, 'ptc-auto-stale')[0];
+  assert.ok(staleNote, 'the row explains that the Host is an older build');
+  assert.equal(staleNote.props.role, 'alert', 'the explanation is an alert');
+  const staleRow = byClass(tree, 'ptc-auto')[0];
+  assert.equal(findAll(staleRow, node => node.props?.name === 'autoContinueProviders')[0].props.disabled, true, 'the provider input is read-only');
+  assert.equal(findAll(staleRow, node => node.props?.name === 'autoContinueRetries')[0].props.disabled, true, 'the count input is read-only');
+  assert.equal(byClass(staleRow, 'ptc-auto-btn')[0].props.disabled, true, 'the switch is read-only');
+  check('an older Host build disables the continuation row and explains why');
+
+  // With the current Host the row is editable again and the warning is gone.
+  snapshot = { ...snapshot, base: { ...snapshot.base, autoContinue: true, autoContinueProviders: ['omniai'], autoContinueRetries: 2 } };
+  tree = renderEditor();
+  assert.equal(byClass(tree, 'ptc-auto-stale').length, 0, 'the warning disappears once the Host knows the fields');
+  assert.equal(byClass(tree, 'ptc-auto-btn')[0].props.disabled, false, 'the switch is editable again');
+  check('a current Host build leaves the continuation row editable');
+
   console.log(JSON.stringify({ checker: 'pass', passed: results.length, checks: results }, null, 2));
 })().catch((error) => { console.error(error); process.exitCode = 1; });

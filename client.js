@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
         autoProviders: 'Provider 列表', autoProvidersHint: '用逗号分隔（中英文逗号均可），只有列表内的 Provider 失败时才自动继续；留空表示不自动继续。',
         autoRetries: '继续次数', autoRetriesHint: '连续失败时最多自动继续几次，0 表示不继续。',
         autoOn: '已开启', autoOff: '已关闭',
+        autoStale: '宿主仍在运行旧版本插件，还没有自动继续这几个字段。请完全退出并重启 DSH；重启后这一行才能设置。',
       },
       en: {
         title: 'Provider turn compaction', settings: 'Automatic compaction settings', threshold: 'Request threshold', providers: 'Provider IDs',
@@ -54,6 +55,7 @@ window.__ModuleLoader__.load({
         autoProviders: 'Providers', autoProvidersHint: 'Comma-separated IDs. Only these providers trigger a continuation. Leave empty to disable.',
         autoRetries: 'Continues', autoRetriesHint: 'Maximum automatic continuations for consecutive failures. 0 disables.',
         autoOn: 'On', autoOff: 'Off',
+        autoStale: 'The Host still runs an older plugin build without the continuation fields. Quit DSH completely and reopen it; this row becomes editable afterwards.',
       },
     };
     const css = `
@@ -84,6 +86,7 @@ window.__ModuleLoader__.load({
       .ptc-auto-btn[aria-pressed=true] {color:var(--dsw-alias-bg-base);background:var(--dsw-alias-label-primary);border-color:transparent}
       .ptc-auto-btn:disabled {opacity:.5;cursor:default}
       .ptc-auto-note {display:block;color:var(--dsw-alias-label-secondary);font-size:12px;margin-top:6px}
+      .ptc-auto-stale {margin:0 0 8px;color:var(--dsw-alias-state-error-primary);font-size:12px}
     `;
     const checkCss = `
       .ptc-check {position:fixed;right:20px;bottom:92px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
@@ -220,6 +223,12 @@ window.__ModuleLoader__.load({
           const retry = { type: 'number', min: 0, max: 5, step: 1 };
           const autoValue = key => draft?.values[key] ?? display(state.value[key]);
           const autoEnabled = autoValue('autoContinue') === 'true';
+          // The Host's schema decides which fields a save may touch. A Host still
+          // running an older build has no autoContinue nodes and would reject
+          // them with a generic failure, so the row explains itself and stays
+          // read-only until DSH is restarted.
+          const hostLacksContinue = state.base != null && state.base.autoContinue === undefined;
+          const autoLocked = locked || hostLacksContinue;
           const editAuto = (key, value) => {
             setNotice('');
             setDraft(prev => ({ revision: prev?.revision ?? state.revision, values: { ...prev?.values, [key]: value } }));
@@ -233,6 +242,7 @@ window.__ModuleLoader__.load({
             field('onCompactionFailure', null, 'select'),
             field('checkButton', 'checkSwitchHint', 'checkbox'),
             h('div', { className: 'ptc-auto' },
+              hostLacksContinue && h('p', { role: 'alert', className: 'ptc-auto-stale' }, t('autoStale')),
               h('div', { className: 'ptc-auto-head' },
                 h('span', null, t('autoContinue')),
                 h('small', null, t('autoContinueHint'))),
@@ -240,17 +250,17 @@ window.__ModuleLoader__.load({
                 h('input', {
                   type: 'text', className: 'ptc-auto-providers', name: 'autoContinueProviders',
                   'aria-label': t('autoProviders'), title: t('autoProvidersHint'), placeholder: t('autoProviders'),
-                  spellCheck: false, disabled: locked, value: autoValue('autoContinueProviders'),
+                  spellCheck: false, disabled: autoLocked, value: autoValue('autoContinueProviders'),
                   onChange: event => editAuto('autoContinueProviders', event.target.value),
                 }),
                 h('input', {
                   type: 'number', className: 'ptc-auto-retries', name: 'autoContinueRetries',
                   'aria-label': t('autoRetries'), title: t('autoRetriesHint'),
-                  min: 0, max: 5, step: 1, disabled: locked, value: autoValue('autoContinueRetries'),
+                  min: 0, max: 5, step: 1, disabled: autoLocked, value: autoValue('autoContinueRetries'),
                   onChange: event => editAuto('autoContinueRetries', event.target.value),
                 }),
                 h('button', {
-                  type: 'button', className: 'ptc-auto-btn', 'aria-pressed': autoEnabled, disabled: locked,
+                  type: 'button', className: 'ptc-auto-btn', 'aria-pressed': autoEnabled, disabled: autoLocked,
                   onClick: () => editAuto('autoContinue', autoEnabled ? 'false' : 'true'),
                 }, autoEnabled ? t('autoOn') : t('autoOff'))),
               h('small', { className: 'ptc-auto-note' }, t('autoRetriesHint'))),

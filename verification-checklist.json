@@ -24,6 +24,7 @@
   {"id":"R13-continue-abort","type":"grep","path":"index.js","pattern":"kind === 'aborted'\\) pendingContinue\\.delete"},
   {"id":"R13-continue-form","type":"grep","path":"client.js","pattern":"ptc-auto-row"},
   {"id":"R13-continue-parse","type":"grep","path":"client.js","pattern":"autoContinueProviders'\\) \\{"},
+  {"id":"R13-continue-stale","type":"grep","path":"client.js","pattern":"ptc-auto-stale"},
   {"id":"no-deprecated-hook","type":"grep_absent","path":"index.js","pattern":"agent/request['\"]"},
   {"id":"no-install-path-hardcode","type":"grep_absent","path":"index.js","pattern":"app\\.asar|DSH_INSTALL_DIR|createRequire"}
 ]

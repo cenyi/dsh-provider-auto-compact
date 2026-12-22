@@ -81,6 +81,8 @@ agent/pre-step ── 获准进入且 Provider 在列表内
 
 表单里自动继续是一行三项：Provider 列表输入框、继续次数输入框和开关按钮。`parse` 对 `autoContinueProviders` 接受英文逗号、中文逗号和顿号，去空格、去重，并允许空列表（空列表不会匹配任何 Provider）；`autoContinueRetries` 走 0–5 的整数校验；开关按钮把 `autoContinue` 的草稿值在 `true`/`false` 之间切换，仍由「保存设置」提交。
 
+宿主半侧和浏览器半侧来自同一份源码，但宿主在启动时就把 `index.js` 加载进内存。插件更新后若没有重启 DSH，浏览器会拿到新的 `client.js`，宿主的 Config schema 却还是旧的，保存新字段会被 `dsh-settings` 的 `isVolatilePath` 校验拒绝，前端只看到笼统的「保存失败」。`Editor` 用 `state.base` 是否包含 `autoContinue` 判断宿主版本：旧宿主时这一行显示红色提示并禁用三个控件，避免用户填完才发现保存不了。
+
 ## 如何验证改动
 
 在源码目录执行 `npm test`。运行器 [run-tests.cjs](./run-tests.cjs) 使用 DSH 的 Node 环境，在独立进程中运行每组测试。首个进程启动失败或非零退出都会令命令失败。测试使用本地模型或摘要替身，部分测试会在系统临时目录创建会话和配置。
