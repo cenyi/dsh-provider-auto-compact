@@ -4,6 +4,7 @@
   {"id":"R6-pressure","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-pressure.cjs","expect":"\"pressure\":\"pass\"","expect_absent":"Error:|AssertionError","timeout":300,"comment":"Ordinary token-pressure compaction from an independent backend resets the shared counter"},
   {"id":"R11-config","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-config.cjs","expect":"\"config\": \"pass\"","expect_absent":"Error:|AssertionError","timeout":120,"comment":"Live config rewrite changes threshold and provider list inside one running process"},
   {"id":"R12-resilience","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-resilience.cjs","expect":"\"resilience\": \"pass\"","expect_absent":"Error:|AssertionError","timeout":180,"comment":"Empty summary and transient upstream failures retry in bounded fashion and the turn continues"},
+  {"id":"R13-continue","type":"run","command":"set ELECTRON_RUN_AS_NODE=1&& \"%DSH_NODE_EXECUTABLE%\" test-continue.cjs","expect":"\"continue\": \"pass\"","expect_absent":"Error:|AssertionError","timeout":300,"comment":"Real agent loop: a spent upstream retry budget queues the continue prompt, the count bounds it, a completed turn refills it, and terminal codes or unlisted providers never continue"},
   {"id":"R1","type":"grep","path":"policy.js","pattern":"TARGETS = \\['omniai', 'keyruo', 'xingchiapi'\\]"},
   {"id":"R2","type":"grep","path":"policy.js","pattern":"THRESHOLD = 95"},
   {"id":"R3","type":"grep","path":"index.js","pattern":"assistantCount"},
@@ -17,6 +18,12 @@
   {"id":"R11-min-threshold","type":"grep","path":"index.js","pattern":"threshold must be an integer >= 2"},
   {"id":"R12-summary-hook","type":"grep","path":"index.js","pattern":"compaction/summary-error"},
   {"id":"R12-default-continue","type":"grep","path":"index.js","pattern":"DEFAULT_ON_FAILURE = 'continue'"},
+  {"id":"R13-continue-text","type":"grep","path":"index.js","pattern":"AUTO_CONTINUE_TEXT = '继续完成任务'"},
+  {"id":"R13-continue-config","type":"grep","path":"index.js","pattern":"autoContinueRetries: schema\\.number\\(\\)"},
+  {"id":"R13-continue-idle","type":"grep","path":"index.js","pattern":"ctx\\.on\\('agent/status'"},
+  {"id":"R13-continue-abort","type":"grep","path":"index.js","pattern":"kind === 'aborted'\\) pendingContinue\\.delete"},
+  {"id":"R13-continue-form","type":"grep","path":"client.js","pattern":"ptc-auto-row"},
+  {"id":"R13-continue-parse","type":"grep","path":"client.js","pattern":"autoContinueProviders'\\) \\{"},
   {"id":"no-deprecated-hook","type":"grep_absent","path":"index.js","pattern":"agent/request['\"]"},
   {"id":"no-install-path-hardcode","type":"grep_absent","path":"index.js","pattern":"app\\.asar|DSH_INSTALL_DIR|createRequire"}
 ]

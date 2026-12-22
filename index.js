@@ -51,6 +51,18 @@ const PROBE_CONCURRENCY = 4;
 const PROBE_TARGETS_MAX = 200;
 const PROBE_PROMPT = 'Reply with the single word: ok';
 
+// A turn that ends on a transient upstream failure can be continued the way the
+// user types it today: one ordinary follow-up prompt carrying the same phrase.
+// The text is the user's own, so the model receives the instruction it would
+// receive if the user typed it, and the transcript stays readable.
+const AUTO_CONTINUE_TEXT = '继续完成任务';
+const DEFAULT_AUTO_CONTINUE = Object.freeze({ enabled: true, providers: Object.freeze([...TARGETS]), retries: 2 });
+
+// Message identity only has to be unique inside the session log. The host's own
+// factory is not importable from a linked install, so the id is made here.
+const randomMessageId = () => globalThis.crypto?.randomUUID?.()
+  ?? `ptc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
 function probeReply(status, value) {
   return new Response(JSON.stringify(value), {
     status,
@@ -131,9 +143,12 @@ const DEFAULTS = Object.freeze({
   retryProviderCodes: DEFAULT_RETRY.providerCodes,
   onCompactionFailure: DEFAULT_ON_FAILURE,
   checkButton: true,
+  autoContinue: DEFAULT_AUTO_CONTINUE.enabled,
+  autoContinueProviders: Object.freeze([...DEFAULT_AUTO_CONTINUE.providers]),
+  autoContinueRetries: DEFAULT_AUTO_CONTINUE.retries,
 });
 
-// Keep the root object ordinary. Settings projects the seven volatile fields and
+// Keep the root object ordinary. Settings projects the ten volatile fields and
 // the Loader can replace their values without restarting the running instance.
 export const Config = schema.object({
   threshold: schema.number().step(1).min(2).max(1000).default(DEFAULTS.threshold)
@@ -150,9 +165,23 @@ export const Config = schema.object({
     .description('压缩失败后继续发请求（continue）还是阻止发送并保留输入（stop）').volatile(),
   checkButton: schema.boolean().default(DEFAULTS.checkButton)
     .description('是否显示右下角的「模型检测」悬浮按钮').volatile(),
+  autoContinue: schema.boolean().default(DEFAULTS.autoContinue)
+    .description('上游错误结束一轮后是否自动补发「继续完成任务」').volatile(),
+  autoContinueProviders: schema.array(schema.string()).default([...DEFAULTS.autoContinueProviders])
+    .description('触发自动继续的 Provider ID，精确匹配；留空表示不自动继续').volatile(),
+  autoContinueRetries: schema.number().step(1).min(0).max(5).default(DEFAULTS.autoContinueRetries)
+    .description('连续失败时最多自动继续几次，0 表示不继续').volatile(),
 });
 
-let config = { threshold: DEFAULTS.threshold, providers: [...DEFAULTS.providers], retry: DEFAULT_RETRY, onCompactionFailure: DEFAULTS.onCompactionFailure };
+const defaultAutoContinue = () => ({
+  enabled: DEFAULTS.autoContinue,
+  providers: [...DEFAULTS.autoContinueProviders],
+  retries: DEFAULTS.autoContinueRetries,
+});
+let config = {
+  threshold: DEFAULTS.threshold, providers: [...DEFAULTS.providers], retry: DEFAULT_RETRY,
+  onCompactionFailure: DEFAULTS.onCompactionFailure, autoContinue: defaultAutoContinue(),
+};
 // The last usable settings snapshot. Volatile form fields mutate in place, so
 // every request re-reads them instead of caching the values from apply().
 let formRead = null;
@@ -188,6 +217,9 @@ function acceptWith(read) {
   const summary = read('summaryRetries', undefined) ?? retry.summary ?? DEFAULTS.summaryRetries;
   const upstream = read('upstreamRetries', undefined) ?? retry.upstream ?? DEFAULTS.upstreamRetries;
   const codes = read('retryProviderCodes', undefined) ?? retry.providerCodes ?? DEFAULTS.retryProviderCodes;
+  const autoContinue = read('autoContinue', DEFAULTS.autoContinue);
+  const autoContinueProviders = read('autoContinueProviders', DEFAULTS.autoContinueProviders);
+  const autoContinueRetries = read('autoContinueRetries', DEFAULTS.autoContinueRetries);
   // One assistant message must survive compaction, so 2 is the smallest useful cycle.
   if (!Number.isInteger(threshold) || threshold < 2) throw new Error('threshold must be an integer >= 2');
   if (!Array.isArray(providers) || providers.length === 0) throw new Error('providers must be a non-empty array');
@@ -202,6 +234,14 @@ function acceptWith(read) {
     if (typeof code !== 'string' || code.length === 0) throw new Error('every retryProviderCodes entry must be a non-empty string');
   }
   if (onCompactionFailure !== 'continue' && onCompactionFailure !== 'stop') throw new Error('onCompactionFailure must be "continue" or "stop"');
+  if (typeof autoContinue !== 'boolean') throw new Error('autoContinue must be a boolean');
+  if (!Array.isArray(autoContinueProviders)) throw new Error('autoContinueProviders must be an array');
+  for (const provider of autoContinueProviders) {
+    if (typeof provider !== 'string' || provider.length === 0) throw new Error('every autoContinueProviders entry must be a non-empty string');
+  }
+  if (!Number.isInteger(autoContinueRetries) || autoContinueRetries < 0 || autoContinueRetries > 5) {
+    throw new Error('autoContinueRetries must be an integer from 0 to 5');
+  }
   return {
     threshold, providers: [...new Set(providers)],
     retry: {
@@ -210,6 +250,11 @@ function acceptWith(read) {
       providerCodes: [...new Set(codes)],
     },
     onCompactionFailure,
+    autoContinue: {
+      enabled: autoContinue,
+      providers: [...new Set(autoContinueProviders)],
+      retries: autoContinueRetries,
+    },
   };
 }
 
@@ -233,7 +278,14 @@ function currentConfig(ctx) {
   let stats;
   try { stats = statSync(CONFIG_PATH); }
   catch {
-    if (stamp !== 0) { stamp = 0; config = { threshold: THRESHOLD, providers: TARGETS.slice(), retry: DEFAULT_RETRY, onCompactionFailure: DEFAULT_ON_FAILURE }; lastError = ''; }
+    if (stamp !== 0) {
+      stamp = 0;
+      config = {
+        threshold: THRESHOLD, providers: TARGETS.slice(), retry: DEFAULT_RETRY,
+        onCompactionFailure: DEFAULT_ON_FAILURE, autoContinue: defaultAutoContinue(),
+      };
+      lastError = '';
+    }
     return config;
   }
   if (stats.mtimeMs === stamp) return config;
@@ -351,6 +403,13 @@ export async function apply(ctx, rawConfig) {
   // simply grants a fresh allowance instead of replaying old attempts.
   const summaryRetries = new WeakMap();
   const requestRetries = new WeakMap();
+  // Consecutive automatic continuations per session. A turn that finishes the
+  // task refills the allowance; only consecutive failures consume it.
+  const autoContinues = new WeakMap();
+  // A continuation waiting for its failed turn to settle. The driver claims
+  // queued input only at a turn boundary, and a wake sent while it is still
+  // running is not latched, so the prompt is handed over at the idle transition.
+  const pendingContinue = new WeakMap();
 
   // The host asks this waterfall whether one failed summarization should be
   // retried. It is a synchronous waterfall, so the answer must be a boolean:
@@ -370,6 +429,12 @@ export async function apply(ctx, rawConfig) {
   });
   ctx.on('session/event', (session, event) => {
     if (event.type === 'compaction/end') summaryRetries.delete(session);
+    else if (event.type === 'turn/end') {
+      const kind = event.data?.reason?.kind;
+      if (kind === 'completed' || kind === 'max-tokens') autoContinues.delete(session);
+      // A turn the user stopped must stay stopped.
+      if (kind === 'aborted') pendingContinue.delete(session);
+    }
   });
 
   async function ensure(agent, signal, cfg) {
@@ -432,32 +497,90 @@ export async function apply(ctx, rawConfig) {
     }
     return decision;
   }, { prepend: true });
+
+  // The retry budget is spent and the turn is about to close as failed. The
+  // user's own remedy is to type "继续完成任务"; this queues that same prompt so
+  // the task resumes without the manual step.
+  function continueTask(payload, cfg, code, message) {
+    const auto = cfg.autoContinue;
+    if (!auto.enabled || auto.retries === 0) return;
+    if (!auto.providers.includes(payload.provider)) return;
+    const agent = payload.agent;
+    if (!agent || typeof agent.followup !== 'function') return;
+    const session = agent.session;
+    const used = autoContinues.get(session) ?? 0;
+    if (used >= auto.retries) {
+      ctx.logger.warn(`provider turn compaction: automatic continuation limit reached (${used}/${auto.retries}) for ${payload.provider}: ${message || code}`);
+      return;
+    }
+    autoContinues.set(session, used + 1);
+    pendingContinue.set(session, { agent, used, retries: auto.retries, provider: payload.provider, code, message });
+  }
+
+  // The failed turn has settled and the agent is idle again: hand the queued
+  // prompt to the driver, which opens the next turn with the same history.
+  ctx.on('agent/status', payload => {
+    const agent = payload?.agent;
+    if (payload?.status !== 'idle' || !agent?.session) return;
+    const pending = pendingContinue.get(agent.session);
+    if (pending === undefined) return;
+    pendingContinue.delete(agent.session);
+    try {
+      // A prompt the user queued in the meantime takes precedence over this one.
+      const queued = agent.inbox?.nextTurn;
+      if (Array.isArray(queued) && queued.length > 0) {
+        autoContinues.set(agent.session, pending.used);
+        ctx.logger.warn('provider turn compaction: skipped the automatic continuation because a prompt is already queued');
+        return;
+      }
+      agent.followup({
+        id: randomMessageId(), role: 'user',
+        content: [{ type: 'text', text: AUTO_CONTINUE_TEXT }],
+        source: { kind: 'user' },
+      });
+      ctx.logger.warn(`provider turn compaction: continuing the task automatically (${pending.used + 1}/${pending.retries}) after ${pending.provider} failed: ${pending.message || pending.code}`);
+    } catch (error) {
+      // Give the attempt back so a later failure can still try.
+      autoContinues.set(agent.session, pending.used);
+      ctx.logger.warn(`provider turn compaction: could not queue the automatic continuation: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+
   // Same-step retries bypass pre-step; preserve the existing retry owner's decision.
   ctx.on('agent/request-error', async (payload, next) => {
     const decision = await next();
     const cfg = currentConfig(ctx);
-    if (decision?.kind === 'retry' && cfg.providers.includes(payload.provider)) { await ensure(payload.agent, payload.signal, cfg); return decision; }
+    if (decision?.kind === 'retry') {
+      if (cfg.providers.includes(payload.provider)) { await ensure(payload.agent, payload.signal, cfg); return decision; }
+      return decision;
+    }
     if (decision !== undefined || payload.signal.aborted) return decision;
-    if (!cfg.providers.includes(payload.provider) || cfg.retry.upstream === 0) return decision;
     const failure = payload.failure ?? {};
     const code = typeof failure.code === 'string' ? failure.code : '';
     const message = typeof failure.message === 'string' ? failure.message : '';
+    // Terminal codes are neither retried nor continued: asking again cannot help.
     if (TERMINAL_CODES.includes(code)) return decision;
     const transient = cfg.retry.providerCodes.includes(code) || TRANSIENT_MESSAGE.test(message);
     if (!transient) return decision;
-    // Key the allowance by turn and step so a fresh step always starts clean.
-    let perSession = requestRetries.get(payload.agent.session);
-    if (perSession === undefined) { perSession = new Map(); requestRetries.set(payload.agent.session, perSession); }
-    const key = `${payload.turn}:${payload.step}`;
-    const used = perSession.get(key) ?? 0;
-    if (used >= cfg.retry.upstream) {
+    // Same-step retries stay inside the configured budget. The allowance is
+    // keyed by turn and step so a fresh step always starts clean.
+    if (cfg.providers.includes(payload.provider) && cfg.retry.upstream > 0) {
+      let perSession = requestRetries.get(payload.agent.session);
+      if (perSession === undefined) { perSession = new Map(); requestRetries.set(payload.agent.session, perSession); }
+      const key = `${payload.turn}:${payload.step}`;
+      const used = perSession.get(key) ?? 0;
+      if (used < cfg.retry.upstream) {
+        perSession.set(key, used + 1);
+        ctx.logger.warn(`provider turn compaction: retrying upstream request (${used + 1}/${cfg.retry.upstream}) for ${payload.provider}: ${message || code}`);
+        await new Promise(done => setTimeout(done, Math.min(4000, 600 * (used + 1))));
+        payload.signal.throwIfAborted();
+        return { kind: 'retry' };
+      }
       ctx.logger.warn(`provider turn compaction: giving up after ${used} upstream retries for ${payload.provider}: ${message || code}`);
-      return decision;
     }
-    perSession.set(key, used + 1);
-    ctx.logger.warn(`provider turn compaction: retrying upstream request (${used + 1}/${cfg.retry.upstream}) for ${payload.provider}: ${message || code}`);
-    await new Promise(done => setTimeout(done, Math.min(4000, 600 * (used + 1))));
-    payload.signal.throwIfAborted();
-    return { kind: 'retry' };
+    // The budget is spent: the turn fails. Continue the task automatically when
+    // the provider is listed, unless the failure is terminal.
+    continueTask(payload, cfg, code, message);
+    return decision;
   }, { prepend: true });
 }

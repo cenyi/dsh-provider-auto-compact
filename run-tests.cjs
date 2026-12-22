@@ -12,7 +12,7 @@ if (!executable || !installDir) {
   process.exit(1);
 }
 
-const suites = ['native', 'loop', 'pressure', 'config', 'resilience', 'settings', 'probe', 'http', 'checker'];
+const suites = ['native', 'loop', 'pressure', 'config', 'resilience', 'continue', 'settings', 'probe', 'http', 'checker'];
 for (const suite of suites) {
   const file = `test-${suite}.cjs`;
   console.log(`\nRunning ${file}`);

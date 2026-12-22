@@ -28,12 +28,14 @@ delete process.env.PROVIDER_TURN_COMPACT_CONFIG;
   const json = plugin.Config.toJSON();
   const root = json.refs?.[json.uid] ?? json;
   const fields = Object.keys(root.dict ?? {});
-  for (const field of ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton']) {
+  const expected = ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton',
+    'autoContinue', 'autoContinueProviders', 'autoContinueRetries'];
+  for (const field of expected) {
     assert.ok(fields.includes(field), `Config must expose ${field}; got ${JSON.stringify(fields)} from ${JSON.stringify(json).slice(0, 200)}`);
   }
   // dsh-settings projects live fields beneath volatile nodes. The plugin reads
   // each reference separately, so the containing object stays ordinary.
-  for (const field of ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton']) {
+  for (const field of expected) {
     const ref = root.dict[field];
     const node = typeof ref === 'number' ? json.refs?.[ref] : ref;
     assert.equal(node?.meta?.volatile, true, `${field} must be editable through Settings`);
@@ -56,9 +58,17 @@ delete process.env.PROVIDER_TURN_COMPACT_CONFIG;
     const fiber = await ctx.plugin(plugin, { threshold: 10, providers: ['omniai', 'xingchiapi'], summaryRetries: 0, upstreamRetries: 0, onCompactionFailure: 'stop' });
     fibers.push(fiber);
     assert.equal(fiber.config.threshold, 10, 'the fiber holds the resolved settings');
+    const defaultValue = key => {
+      const ref = root.dict[key];
+      const node = typeof ref === 'number' ? json.refs?.[ref] : ref;
+      return node?.meta?.default;
+    };
+    assert.deepEqual(defaultValue('autoContinueProviders'), ['omniai', 'keyruo', 'xingchiapi'], 'the continuation list has its own default');
+    assert.equal(defaultValue('autoContinueRetries'), 2, 'the continuation count has its own default');
+    assert.equal(defaultValue('autoContinue'), true, 'automatic continuation is on by default');
     const handle = await ctx.sessionProjections.register(plugin.definition);
     const pool = [];
-    for (let i = 0; i < 6; i++) pool.push(await ctx.sessionData.create(`settings-${i}`));
+    for (let i = 0; i < 8; i++) pool.push(await ctx.sessionData.create(`settings-${i}`));
     const session = (n, provider) => {
       const s = ctx.sessions.prepare(pool.shift(), { mode: 'create' });
       ctx.sessions.enter(s); ctx.sessions.announce(s);
@@ -104,6 +114,24 @@ delete process.env.PROVIDER_TURN_COMPACT_CONFIG;
     await pre(session(7, 'keyruo'), 'keyruo');
     assert.equal(calls, 3, 'new provider triggers at the new threshold');
     check('live Cordis update changes providers and threshold without a restart');
+
+    // Form mode fills the continuation defaults even when the row is absent.
+    const continued = [];
+    const autoAgent = {
+      session: session(0, 'omniai'),
+      inbox: { nextTurn: [] },
+      followup: message => { continued.push(message); },
+    };
+    const terminal = await ctx.waterfall('agent/request-error', {
+      agent: autoAgent, provider: 'omniai', failure: { code: 'PI_AI_ERROR', message: 'upstream_error: Upstream request failed' },
+      turn: 0, step: 0, signal: new AbortController().signal,
+    }, async () => undefined);
+    assert.equal(terminal, undefined, 'the failure stays terminal for the loop');
+    assert.equal(continued.length, 0, 'the continuation waits for the failed turn to settle');
+    ctx.emit('agent/status', { agent: autoAgent, status: 'idle' });
+    assert.equal(continued.length, 1, 'the default settings continue the task once the turn settles');
+    assert.equal(continued[0].content[0].text, '继续完成任务', 'the continuation carries the user\'s own phrase');
+    check('form mode continues the task with the default continuation settings');
 
     await handle.dispose();
     console.log(JSON.stringify({ settings: 'pass', passed: results.length, checks: results }, null, 2));

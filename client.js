@@ -25,6 +25,10 @@ window.__ModuleLoader__.load({
         checkIdle: '勾选模型后开始检测。', checkLoading: '正在读取模型列表…', checkSelected: '个已选',
         checkFailures: '以下 Provider 未能读取模型列表：',
         checkButton: '模型检测开关', checkSwitchHint: '关闭后隐藏右下角的「模型检测」悬浮按钮。',
+        autoContinue: '自动继续完成任务', autoContinueHint: '上游报错结束一轮后，自动补发一次「继续完成任务」。改动后点保存设置生效。',
+        autoProviders: 'Provider 列表', autoProvidersHint: '用逗号分隔（中英文逗号均可），只有列表内的 Provider 失败时才自动继续；留空表示不自动继续。',
+        autoRetries: '继续次数', autoRetriesHint: '连续失败时最多自动继续几次，0 表示不继续。',
+        autoOn: '已开启', autoOff: '已关闭',
       },
       en: {
         title: 'Provider turn compaction', settings: 'Automatic compaction settings', threshold: 'Request threshold', providers: 'Provider IDs',
@@ -46,6 +50,10 @@ window.__ModuleLoader__.load({
         checkIdle: 'Tick models, then start a check.', checkLoading: 'Loading models…', checkSelected: 'selected',
         checkFailures: 'These providers did not list their models:',
         checkButton: 'Model check button', checkSwitchHint: 'Hide the floating button when off.',
+        autoContinue: 'Continue the task automatically', autoContinueHint: 'When an upstream failure ends a turn, send "继续完成任务" once more. Save to apply.',
+        autoProviders: 'Providers', autoProvidersHint: 'Comma-separated IDs. Only these providers trigger a continuation. Leave empty to disable.',
+        autoRetries: 'Continues', autoRetriesHint: 'Maximum automatic continuations for consecutive failures. 0 disables.',
+        autoOn: 'On', autoOff: 'Off',
       },
     };
     const css = `
@@ -66,6 +74,16 @@ window.__ModuleLoader__.load({
       .ptc-form [role=status] {color:var(--dsw-alias-label-secondary)}
       .ptc-form footer span {margin-right:auto;font-size:13px}
       @container (max-width:520px) {.ptc-form label {grid-template-columns:1fr;gap:6px}.ptc-form input[type=number] {justify-self:start}}
+      .ptc-auto {padding:12px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+      .ptc-auto-head {display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+      .ptc-auto-row {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .ptc-form .ptc-auto-row input {width:auto;justify-self:auto;min-width:0}
+      .ptc-form .ptc-auto-providers {flex:1 1 190px}
+      .ptc-form .ptc-auto-retries {flex:0 0 84px;width:84px}
+      .ptc-auto-btn {cursor:pointer;font-size:13px;padding:7px 14px;flex:none}
+      .ptc-auto-btn[aria-pressed=true] {color:var(--dsw-alias-bg-base);background:var(--dsw-alias-label-primary);border-color:transparent}
+      .ptc-auto-btn:disabled {opacity:.5;cursor:default}
+      .ptc-auto-note {display:block;color:var(--dsw-alias-label-secondary);font-size:12px;margin-top:6px}
     `;
     const checkCss = `
       .ptc-check {position:fixed;right:20px;bottom:92px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
@@ -105,7 +123,8 @@ window.__ModuleLoader__.load({
       .ptc-panel [role=alert] {color:var(--dsw-alias-state-error-primary)}
       .ptc-check :focus-visible {outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
     `;
-    const keys = ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton'];
+    const keys = ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton',
+      'autoContinue', 'autoContinueProviders', 'autoContinueRetries'];
     const display = value => Array.isArray(value) ? value.join(', ') : String(value ?? '');
     function parse(key, text) {
       if (key === 'providers' || key === 'retryProviderCodes') {
@@ -113,8 +132,12 @@ window.__ModuleLoader__.load({
         if (!list.length) throw Error('missing');
         return list;
       }
+      // An empty continuation list is valid: it simply never matches a provider.
+      if (key === 'autoContinueProviders') {
+        return [...new Set(text.split(/[,，、\n]/).map(s => s.trim()).filter(Boolean))];
+      }
       if (key === 'onCompactionFailure') return text;
-      if (key === 'checkButton') return text === true || text === 'true';
+      if (key === 'checkButton' || key === 'autoContinue') return text === true || text === 'true';
       const n = Number(text);
       if (!text.trim() || !Number.isInteger(n) || (key === 'threshold' ? n < 2 || n > 1000 : n < 0 || n > 5)) throw Error('invalid');
       return n;
@@ -195,6 +218,12 @@ window.__ModuleLoader__.load({
               tag === 'select' ? h(tag, props, ...['continue', 'stop'].map(value => h('option', { key: value, value }, t(value)))) : h(tag, props));
           }
           const retry = { type: 'number', min: 0, max: 5, step: 1 };
+          const autoValue = key => draft?.values[key] ?? display(state.value[key]);
+          const autoEnabled = autoValue('autoContinue') === 'true';
+          const editAuto = (key, value) => {
+            setNotice('');
+            setDraft(prev => ({ revision: prev?.revision ?? state.revision, values: { ...prev?.values, [key]: value } }));
+          };
           const msg = busy ? 'saving' : !state.writable ? 'readonly' : stale ? 'conflict' : notice;
           return h('form', { className: 'ptc-form', onSubmit: save }, h('style', null, css), h('h3', null, t('settings')),
             field('threshold', 'hint', 'input', { type: 'number', min: 2, max: 1000, step: 1 }),
@@ -203,6 +232,28 @@ window.__ModuleLoader__.load({
             field('retryProviderCodes', 'retryHint', 'textarea', { rows: 4, spellCheck: false }),
             field('onCompactionFailure', null, 'select'),
             field('checkButton', 'checkSwitchHint', 'checkbox'),
+            h('div', { className: 'ptc-auto' },
+              h('div', { className: 'ptc-auto-head' },
+                h('span', null, t('autoContinue')),
+                h('small', null, t('autoContinueHint'))),
+              h('div', { className: 'ptc-auto-row' },
+                h('input', {
+                  type: 'text', className: 'ptc-auto-providers', name: 'autoContinueProviders',
+                  'aria-label': t('autoProviders'), title: t('autoProvidersHint'), placeholder: t('autoProviders'),
+                  spellCheck: false, disabled: locked, value: autoValue('autoContinueProviders'),
+                  onChange: event => editAuto('autoContinueProviders', event.target.value),
+                }),
+                h('input', {
+                  type: 'number', className: 'ptc-auto-retries', name: 'autoContinueRetries',
+                  'aria-label': t('autoRetries'), title: t('autoRetriesHint'),
+                  min: 0, max: 5, step: 1, disabled: locked, value: autoValue('autoContinueRetries'),
+                  onChange: event => editAuto('autoContinueRetries', event.target.value),
+                }),
+                h('button', {
+                  type: 'button', className: 'ptc-auto-btn', 'aria-pressed': autoEnabled, disabled: locked,
+                  onClick: () => editAuto('autoContinue', autoEnabled ? 'false' : 'true'),
+                }, autoEnabled ? t('autoOn') : t('autoOff'))),
+              h('small', { className: 'ptc-auto-note' }, t('autoRetriesHint'))),
             h('footer', null, h('span', { role: ['failure','invalid','missing','conflict'].includes(msg) ? 'alert' : 'status' }, msg && t(msg)),
               draft && h('button', { type: 'button', onClick: reset, disabled: busy }, t('reset')),
               h('button', { type: 'button', onClick: restoreDefaults, disabled: locked || stale || !canRestore }, t('defaults')),

@@ -87,8 +87,8 @@ const textOf = node => flat(node?.children ?? []).map(child => typeof child === 
   const mutateCalls = [];
   let snapshot = {
     status: 'ready', revision: 1, writable: true,
-    value: { threshold: 95, providers: ['omniai', 'keyruo'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true },
-    base: { threshold: 95, providers: ['omniai', 'keyruo', 'xingchiapi'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true },
+    value: { threshold: 95, providers: ['omniai', 'keyruo'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true, autoContinue: true, autoContinueProviders: ['omniai'], autoContinueRetries: 2 },
+    base: { threshold: 95, providers: ['omniai', 'keyruo', 'xingchiapi'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true, autoContinue: true, autoContinueProviders: ['omniai', 'keyruo', 'xingchiapi'], autoContinueRetries: 2 },
   };
   const form = {
     getSnapshot: () => snapshot,
@@ -265,6 +265,46 @@ const textOf = node => flat(node?.children ?? []).map(child => typeof child === 
   tree = renderEditor();
   assert.equal(findAll(tree, node => node.props?.name === 'checkButton')[0].props.checked, true, 'reset restores the switch');
   check('reset to defaults turns the model check switch back on');
+
+  // The continuation row sits below the switch: two inputs and one toggle button.
+  tree = renderEditor();
+  const autoRow = byClass(tree, 'ptc-auto')[0];
+  assert.ok(autoRow, 'the settings form has the automatic continuation row');
+  const autoInputs = findAll(autoRow, node => node.type === 'input');
+  assert.deepEqual(autoInputs.map(input => input.props.name), ['autoContinueProviders', 'autoContinueRetries'], 'the row holds the provider list and the continue count');
+  assert.equal(autoInputs[1].props.type, 'number', 'the continue count is a number');
+  assert.equal(autoInputs[1].props.min, 0, 'the count starts at zero');
+  assert.equal(autoInputs[1].props.max, 5, 'the count is capped');
+  const autoButton = byClass(autoRow, 'ptc-auto-btn')[0];
+  assert.equal(autoButton.props.type, 'button', 'the switch is a button');
+  assert.equal(autoButton.props['aria-pressed'], true, 'the switch shows the saved state');
+  assert.match(textOf(autoButton), /autoOn/);
+  check('the automatic continuation row holds two inputs and a toggle button below the switch');
+
+  autoButton.props.onClick();
+  tree = renderEditor();
+  assert.equal(byClass(tree, 'ptc-auto-btn')[0].props['aria-pressed'], false, 'the draft drives the switch');
+  assert.match(textOf(byClass(tree, 'ptc-auto-btn')[0]), /autoOff/);
+  // Both comma styles are accepted and the count stays numeric.
+  findAll(tree, node => node.props?.name === 'autoContinueProviders')[0].props.onChange({ target: { value: 'omniai，keyruo' } });
+  findAll(tree, node => node.props?.name === 'autoContinueRetries')[0].props.onChange({ target: { value: '3' } });
+  tree = renderEditor();
+  await tree.props.onSubmit({ preventDefault() {} });
+  await settled(4);
+  const autoOps = mutateCalls.at(-1)?.ops ?? [];
+  assert.deepEqual(autoOps.find(item => item.path[0] === 'autoContinue'), { op: 'set', path: ['autoContinue'], value: false }, 'the switch saves a boolean');
+  assert.deepEqual(autoOps.find(item => item.path[0] === 'autoContinueProviders'), { op: 'set', path: ['autoContinueProviders'], value: ['omniai', 'keyruo'] }, 'both comma styles are accepted');
+  assert.deepEqual(autoOps.find(item => item.path[0] === 'autoContinueRetries'), { op: 'set', path: ['autoContinueRetries'], value: 3 }, 'the count saves as a number');
+  check('the continuation row saves the switch, both comma styles and the numeric count');
+
+  // Reset to defaults restores the continuation row as well.
+  snapshot = { ...snapshot, value: { ...snapshot.value, autoContinue: false, autoContinueProviders: [], autoContinueRetries: 0 } };
+  tree = renderEditor();
+  buttonWithText(tree, 'defaults').props.onClick();
+  tree = renderEditor();
+  assert.equal(byClass(tree, 'ptc-auto-btn')[0].props['aria-pressed'], true, 'reset restores the switch');
+  assert.equal(findAll(tree, node => node.props?.name === 'autoContinueRetries')[0].props.value, '2', 'reset restores the count');
+  check('reset to defaults restores the automatic continuation row');
 
   console.log(JSON.stringify({ checker: 'pass', passed: results.length, checks: results }, null, 2));
 })().catch((error) => { console.error(error); process.exitCode = 1; });
