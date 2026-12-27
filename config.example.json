@@ -11,5 +11,7 @@
   "checkButton": true,
   "autoContinue": true,
   "autoContinueProviders": ["omniai", "keyruo", "xingchiapi"],
-  "autoContinueRetries": 2
+  "autoContinueRetries": 2,
+  "proxyEnabled": true,
+  "proxyPort": 18787
 }

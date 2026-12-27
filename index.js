@@ -3,6 +3,7 @@ import schema from '@deepseek-ai/schemastery';
 import { statSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { initialState, fold, TARGETS, THRESHOLD, assistantCount, selectRange, targetCount, toolPairingBalance } from './policy.js';
+import { startProxy } from './proxy.js';
 
 // Optional: a linked install resolves this package from the plugin's own
 // directory, which usually has no copy of it. The local fallback keeps the
@@ -146,6 +147,8 @@ const DEFAULTS = Object.freeze({
   autoContinue: DEFAULT_AUTO_CONTINUE.enabled,
   autoContinueProviders: Object.freeze([...DEFAULT_AUTO_CONTINUE.providers]),
   autoContinueRetries: DEFAULT_AUTO_CONTINUE.retries,
+  proxyEnabled: true,
+  proxyPort: 18787,
 });
 
 // Keep the root object ordinary. Settings projects the ten volatile fields and
@@ -171,6 +174,10 @@ export const Config = schema.object({
     .description('触发自动继续的 Provider ID，精确匹配；留空表示不自动继续').volatile(),
   autoContinueRetries: schema.number().step(1).min(0).max(5).default(DEFAULTS.autoContinueRetries)
     .description('连续失败时最多自动继续几次，0 表示不继续').volatile(),
+  proxyEnabled: schema.boolean().default(DEFAULTS.proxyEnabled)
+    .description('是否在本地 127.0.0.1 启动反向代理，让 keyruo / xingchiapi 这类只认官方 Codex 客户端的 Provider 能在 DSH 里使用').volatile(),
+  proxyPort: schema.number().step(1).min(1024).max(65535).default(DEFAULTS.proxyPort)
+    .description('本地代理端口；只监听回环地址，只转发 keyruo / xingchiapi').volatile(),
 });
 
 const defaultAutoContinue = () => ({
@@ -181,6 +188,7 @@ const defaultAutoContinue = () => ({
 let config = {
   threshold: DEFAULTS.threshold, providers: [...DEFAULTS.providers], retry: DEFAULT_RETRY,
   onCompactionFailure: DEFAULTS.onCompactionFailure, autoContinue: defaultAutoContinue(),
+  proxy: { enabled: DEFAULTS.proxyEnabled, port: DEFAULTS.proxyPort },
 };
 // The last usable settings snapshot. Volatile form fields mutate in place, so
 // every request re-reads them instead of caching the values from apply().
@@ -220,6 +228,8 @@ function acceptWith(read) {
   const autoContinue = read('autoContinue', DEFAULTS.autoContinue);
   const autoContinueProviders = read('autoContinueProviders', DEFAULTS.autoContinueProviders);
   const autoContinueRetries = read('autoContinueRetries', DEFAULTS.autoContinueRetries);
+  const proxyEnabled = read('proxyEnabled', DEFAULTS.proxyEnabled);
+  const proxyPort = read('proxyPort', DEFAULTS.proxyPort);
   // One assistant message must survive compaction, so 2 is the smallest useful cycle.
   if (!Number.isInteger(threshold) || threshold < 2) throw new Error('threshold must be an integer >= 2');
   if (!Array.isArray(providers) || providers.length === 0) throw new Error('providers must be a non-empty array');
@@ -242,6 +252,8 @@ function acceptWith(read) {
   if (!Number.isInteger(autoContinueRetries) || autoContinueRetries < 0 || autoContinueRetries > 5) {
     throw new Error('autoContinueRetries must be an integer from 0 to 5');
   }
+  if (typeof proxyEnabled !== 'boolean') throw new Error('proxyEnabled must be a boolean');
+  if (!Number.isInteger(proxyPort) || proxyPort < 1024 || proxyPort > 65535) throw new Error('proxyPort must be an integer from 1024 to 65535');
   return {
     threshold, providers: [...new Set(providers)],
     retry: {
@@ -255,6 +267,7 @@ function acceptWith(read) {
       providers: [...new Set(autoContinueProviders)],
       retries: autoContinueRetries,
     },
+    proxy: { enabled: proxyEnabled, port: proxyPort },
   };
 }
 
@@ -283,6 +296,7 @@ function currentConfig(ctx) {
       config = {
         threshold: THRESHOLD, providers: TARGETS.slice(), retry: DEFAULT_RETRY,
         onCompactionFailure: DEFAULT_ON_FAILURE, autoContinue: defaultAutoContinue(),
+        proxy: { enabled: DEFAULTS.proxyEnabled, port: DEFAULTS.proxyPort },
       };
       lastError = '';
     }
@@ -396,6 +410,24 @@ export async function apply(ctx, rawConfig) {
   else {
     const web = ctx.get('webServer');
     if (web) mountCheck({ webServer: web, effect: fn => ctx.effect(fn) });
+  }
+  // The loopback proxy rewrites only the User-Agent, so providers that accept
+  // just the official Codex client can serve DSH. It never sees a key: the
+  // Authorization header is forwarded untouched.
+  if (formConfig.proxy.enabled) {
+    let proxy = null;
+    let closed = false;
+    startProxy({ port: formConfig.proxy.port }).then(instance => {
+      if (closed) { void instance.close(); return; }
+      proxy = instance;
+      ctx.logger.info(`provider turn compaction: provider proxy listening on 127.0.0.1:${instance.port}`);
+    }).catch(error => {
+      ctx.logger.warn(`provider turn compaction: provider proxy failed to start: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    ctx.effect(() => () => {
+      closed = true;
+      void proxy?.close();
+    }, 'provider-turn-compact: provider proxy');
   }
   const projection = await ctx.sessionProjections.register(definition);
   const locks = new WeakMap();

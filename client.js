@@ -30,6 +30,8 @@ window.__ModuleLoader__.load({
         autoRetries: '继续次数', autoRetriesHint: '连续失败时最多自动继续几次，0 表示不继续。',
         autoOn: '已开启', autoOff: '已关闭',
         autoStale: '宿主仍在运行旧版本插件，还没有自动继续这几个字段。请完全退出并重启 DSH；重启后这一行才能设置。',
+        proxyEnabled: '本地代理', proxyHint: '在 127.0.0.1 启动反向代理，让 keyruo / xingchiapi 这类只认官方 Codex 客户端的 Provider 能在 DSH 里使用。代理只改 User-Agent，不接触密钥。启停设置需重启 DSH。',
+        proxyPort: '代理端口', proxyPortHint: '仅监听回环地址。改端口后，还要把 cordis.patch.yml 中两家的 baseURL 端口同步改成此值，再重启 DSH。',
       },
       en: {
         title: 'Provider turn compaction', settings: 'Automatic compaction settings', threshold: 'Request threshold', providers: 'Provider IDs',
@@ -56,6 +58,8 @@ window.__ModuleLoader__.load({
         autoRetries: 'Continues', autoRetriesHint: 'Maximum automatic continuations for consecutive failures. 0 disables.',
         autoOn: 'On', autoOff: 'Off',
         autoStale: 'The Host still runs an older plugin build without the continuation fields. Quit DSH completely and reopen it; this row becomes editable afterwards.',
+        proxyEnabled: 'Local proxy', proxyHint: 'Run a loopback reverse proxy so providers that only accept the official Codex client (keyruo, xingchiapi) work in DSH. It rewrites only the User-Agent and never touches keys. Restart DSH after enabling or disabling.',
+        proxyPort: 'Proxy port', proxyPortHint: 'Loopback only. After changing the port, also update both providers’ baseURL ports in cordis.patch.yml, then restart DSH.',
       },
     };
     const css = `
@@ -127,7 +131,7 @@ window.__ModuleLoader__.load({
       .ptc-check :focus-visible {outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
     `;
     const keys = ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton',
-      'autoContinue', 'autoContinueProviders', 'autoContinueRetries'];
+      'autoContinue', 'autoContinueProviders', 'autoContinueRetries', 'proxyEnabled', 'proxyPort'];
     const display = value => Array.isArray(value) ? value.join(', ') : String(value ?? '');
     function parse(key, text) {
       if (key === 'providers' || key === 'retryProviderCodes') {
@@ -140,9 +144,11 @@ window.__ModuleLoader__.load({
         return [...new Set(text.split(/[,，、\n]/).map(s => s.trim()).filter(Boolean))];
       }
       if (key === 'onCompactionFailure') return text;
-      if (key === 'checkButton' || key === 'autoContinue') return text === true || text === 'true';
+      if (key === 'checkButton' || key === 'autoContinue' || key === 'proxyEnabled') return text === true || text === 'true';
       const n = Number(text);
-      if (!text.trim() || !Number.isInteger(n) || (key === 'threshold' ? n < 2 || n > 1000 : n < 0 || n > 5)) throw Error('invalid');
+      const min = key === 'threshold' ? 2 : key === 'proxyPort' ? 1024 : 0;
+      const max = key === 'threshold' ? 1000 : key === 'proxyPort' ? 65535 : 5;
+      if (!text.trim() || !Number.isInteger(n) || n < min || n > max) throw Error('invalid');
       return n;
     }
     const keyOf = (provider, model) => `${provider}\u0000${model}`;
@@ -240,6 +246,8 @@ window.__ModuleLoader__.load({
             field('summaryRetries', 'retries', 'input', retry), field('upstreamRetries', 'retries', 'input', retry),
             field('retryProviderCodes', 'retryHint', 'textarea', { rows: 4, spellCheck: false }),
             field('onCompactionFailure', null, 'select'),
+            field('proxyEnabled', 'proxyHint', 'checkbox'),
+            field('proxyPort', 'proxyPortHint', 'input', { type: 'number', min: 1024, max: 65535, step: 1 }),
             field('checkButton', 'checkSwitchHint', 'checkbox'),
             h('div', { className: 'ptc-auto' },
               hostLacksContinue && h('p', { role: 'alert', className: 'ptc-auto-stale' }, t('autoStale')),

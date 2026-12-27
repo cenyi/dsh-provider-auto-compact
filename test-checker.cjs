@@ -87,8 +87,8 @@ const textOf = node => flat(node?.children ?? []).map(child => typeof child === 
   const mutateCalls = [];
   let snapshot = {
     status: 'ready', revision: 1, writable: true,
-    value: { threshold: 95, providers: ['omniai', 'keyruo'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true, autoContinue: true, autoContinueProviders: ['omniai'], autoContinueRetries: 2 },
-    base: { threshold: 95, providers: ['omniai', 'keyruo', 'xingchiapi'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true, autoContinue: true, autoContinueProviders: ['omniai', 'keyruo', 'xingchiapi'], autoContinueRetries: 2 },
+    value: { threshold: 95, providers: ['omniai', 'keyruo'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true, autoContinue: true, autoContinueProviders: ['omniai'], autoContinueRetries: 2, proxyEnabled: true, proxyPort: 18787 },
+    base: { threshold: 95, providers: ['omniai', 'keyruo', 'xingchiapi'], summaryRetries: 1, upstreamRetries: 2, retryProviderCodes: ['SERVER'], onCompactionFailure: 'continue', checkButton: true, autoContinue: true, autoContinueProviders: ['omniai', 'keyruo', 'xingchiapi'], autoContinueRetries: 2, proxyEnabled: true, proxyPort: 18787 },
   };
   const form = {
     getSnapshot: () => snapshot,
@@ -241,7 +241,7 @@ const textOf = node => flat(node?.children ?? []).map(child => typeof child === 
   const renderEditor = () => { cursor = 0; if (!editorHooks) { hooks.length = 0; editorHooks = true; } return Editor(); };
   tree = renderEditor();
   const editorRows = tree.children.filter(child => child?.type === 'label');
-  assert.equal(editorRows.length, 7, 'the six compaction rows plus the switch');
+  assert.equal(editorRows.length, 9, 'the eight compaction rows plus the switch');
   assert.equal(editorRows.at(-1).children[1].props.name, 'checkButton', 'the switch sits below the compaction settings');
   check('the settings form lists the switch after the six compaction fields');
 

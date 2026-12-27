@@ -51,7 +51,7 @@
 
 补发的内容和手输的一致，作为一条普通用户消息进入会话记录，模型看到的指令与手输时相同。失败时输入框里若已有排队中的新消息，插件会让用户消息优先，跳过这次自动继续；按宿主的规则，排队中的消息要等下一次唤醒才会被领取，所以那种情况下需要再发一条消息才会继续。
 
-## 十项设置
+## 十二项设置
 
 | 界面 | 配置字段 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -65,10 +65,14 @@
 | 自动继续完成任务 | `autoContinue` | `true` | 关闭后不再自动补发「继续完成任务」。 |
 | 自动继续 Provider 列表 | `autoContinueProviders` | `omniai, keyruo, xingchiapi` | 只有列表内的 Provider 失败时才自动继续；留空表示不继续。 |
 | 继续次数 | `autoContinueRetries` | `2` | 连续失败时最多自动继续几次，0 表示不继续。 |
+| 本地代理 | `proxyEnabled` | `true` | 在 `127.0.0.1` 启动反向代理，让只认官方 Codex 客户端的 Provider 能在 DSH 里使用。启停改动需重启 DSH。 |
+| 代理端口 | `proxyPort` | `18787` | 仅监听回环地址。改端口后还要同步修改 `cordis.patch.yml` 中两家的 `baseURL` 端口，再重启 DSH。 |
 
 **重试和失败处理**　把任一重试次数设为 `0` 可以关闭本插件对应的重试。DSH 和上游的重试策略各自独立。`AUTH`、`QUOTA`、`INVALID_REQUEST` 等终止错误码优先，本插件不会主动重试这些错误。摘要失败或无法安全切分时，`continue` 仍可能遇到上游限制。选 `stop` 时，常规步骤会将已领取的输入放回队列，需要新消息或引导操作再次唤醒任务。
 
 **自动继续和上游重试的区别**　上游重试发生在同一步里，历史不变，请求原样再发一次；自动继续发生在失败的那一轮结束之后，会新增一条用户消息并开始新的一轮。两者各自有独立的次数。
+
+**本地代理**　`keyruo`、`xingchiapi` 这类服务商只接受官方编程客户端的 `User-Agent`，DSH 的默认标识会被拒（HTTP 403 `client_not_allowed`）。插件启动时读取 `proxyEnabled` 和 `proxyPort`；启用或禁用设置需重启 DSH 才生效。代理在 `127.0.0.1` 上监听，把 `User-Agent` 改成 `codex_cli_rs/0.180.0`，其余请求头（包括 `Authorization`）原样透传。代理只转发 `keyruo` 和 `xingchiapi` 两个固定目标，不接触、不存储任何密钥；DSH 的 provider 配置需把 `baseURL` 指向 `http://127.0.0.1:<proxyPort>/keyruo/v1` 或 `/xingchiapi/v1`。修改 `proxyPort` 后，还必须手动把 `cordis.patch.yml` 中两家 `baseURL` 的端口改成相同值，并重启 DSH；只改插件端口不会自动改写 DSH provider 配置。
 
 ## 什么时候触发
 

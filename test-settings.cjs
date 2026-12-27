@@ -29,7 +29,7 @@ delete process.env.PROVIDER_TURN_COMPACT_CONFIG;
   const root = json.refs?.[json.uid] ?? json;
   const fields = Object.keys(root.dict ?? {});
   const expected = ['threshold', 'providers', 'summaryRetries', 'upstreamRetries', 'retryProviderCodes', 'onCompactionFailure', 'checkButton',
-    'autoContinue', 'autoContinueProviders', 'autoContinueRetries'];
+    'autoContinue', 'autoContinueProviders', 'autoContinueRetries', 'proxyEnabled', 'proxyPort'];
   for (const field of expected) {
     assert.ok(fields.includes(field), `Config must expose ${field}; got ${JSON.stringify(fields)} from ${JSON.stringify(json).slice(0, 200)}`);
   }
